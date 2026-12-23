@@ -13,8 +13,8 @@ interface Mem { aw: number; seen: boolean; x: number; z: number; t: number; rel:
 type Mode = 'loot' | 'fight' | 'flee' | 'heal' | 'extract' | 'follow' | 'look' | 'hide' | 'ambush';
 
 const TRAIT: Record<Temper, { brave: number; aim: number; react: number; greed: number }> = {
-  jaeger: { brave: 0.9, aim: 0.85, react: 0.35, greed: 900 }, opportunist: { brave: 0.6, aim: 0.65, react: 0.45, greed: 700 }, camper: { brave: 0.7, aim: 0.8, react: 0.4, greed: 9999 },
-  profi: { brave: 0.65, aim: 0.8, react: 0.4, greed: 850 }, scheu: { brave: 0.12, aim: 0.45, react: 0.6, greed: 420 }, freund: { brave: 0.5, aim: 0.6, react: 0.5, greed: 700 },
+  jaeger: { brave: 0.9, aim: 0.85, react: 0.35, greed: 1700 }, opportunist: { brave: 0.6, aim: 0.65, react: 0.45, greed: 1400 }, camper: { brave: 0.7, aim: 0.8, react: 0.4, greed: 9999 },
+  profi: { brave: 0.65, aim: 0.8, react: 0.4, greed: 1600 }, scheu: { brave: 0.12, aim: 0.45, react: 0.6, greed: 900 }, freund: { brave: 0.5, aim: 0.6, react: 0.5, greed: 1400 },
 };
 
 /** Decision making of a computer raider. It only knows what it has seen or heard. */
@@ -28,13 +28,13 @@ export class Brain {
   private box: LootBox | null = null; private visited = new Set<number>(); private lootT = 0;
   private foe = 0; private err = 0.3; private onT = 0; private strafe = 1; private strafeT = 0; private burst = 0; private cover: { x: number; z: number } | null = null; private coverT = 0; private nadeT = 6;
   private exit: Exit | null = null; private noiseAt: { x: number; z: number; t: number } | null = null; private peace = 0; private rollCd = 0; private followOf = 0; private betray: number;
-  private leaveAt: number; private hideAt: { x: number; z: number } | null = null; private wander: { x: number; z: number } | null = null; private lineT = 0; private ex = { x: 0, z: 0 };
+  private leaveAt: number; private hideAt: { x: number; z: number } | null = null; private wander: { x: number; z: number } | null = null; private lineT = 0; private wary = 0; private ex = { x: 0, z: 0 };
 
-  constructor(public r: Raider, public temper: Temper, private rng: Rng) {
+  constructor(public r: Raider, public temper: Temper, private rng: Rng, private born = 0) {
     const b = TRAIT[temper], v = (x: number) => clamp(x * rng.range(0.8, 1.2), 0.05, 1);
     this.tr = { brave: v(b.brave), aim: v(b.aim), react: b.react * rng.range(0.8, 1.3), greed: b.greed * rng.range(0.6, 1.4) };
     this.senseT = rng.next() * 0.15; this.thinkT = rng.next() * 0.3;
-    this.leaveAt = rng.range(0.42, 0.86); this.betray = rng.range(9, 26);
+    this.leaveAt = Math.min(0.88, this.born / 720 + rng.range(0.32, 0.72)); this.betray = rng.range(9, 26);
   }
   m(id: number): Mem { let q = this.mem.get(id); if (!q) { q = { aw: 0, seen: false, x: 0, z: 0, t: -99, rel: this.mates.has(id) ? 'friend' : 'neutral', met: false, aimedAt: 0, since: 0 }; this.mem.set(id, q); } return q; }
   isFriend(id: number) { return this.mem.get(id)?.rel === 'friend' || this.mates.has(id); }
@@ -126,9 +126,9 @@ export class Brain {
       if (this.temper === 'freund' || this.temper === 'opportunist') R.speak(r, 'frieden');
       else if (this.temper === 'scheu') { R.speak(r, 'flucht'); this.mode = 'flee'; this.modeT = R.time + 5; this.foe = q.id; }
     }
-    if (m.aimedAt > 0.9 && m.aimedAt < 1.1) { R.speak(r, 'warnung'); m.aimedAt = 1.12; }
+    if (m.aimedAt > 0.9 && m.aimedAt < 1.1) { if (R.time - this.lineT > 9) { R.speak(r, 'warnung'); this.lineT = R.time; } m.aimedAt = 1.12; }
     if (m.aimedAt > 2.6) { if (this.temper === 'scheu') { this.mode = 'flee'; this.modeT = R.time + 5; this.foe = q.id; } else { R.speak(r, 'feind'); this.turn(R, q.id); } return; }
-    if (this.temper === 'profi' && d < 4.5 && !calm && R.time - m.since > 2.5) { if (R.time - this.lineT > 5) { R.speak(r, 'abstand'); this.lineT = R.time; m.aimedAt += 0.9; } }
+    if (this.temper === 'profi' && d < 4.5 && !calm && R.time - m.since > 2.5) { if (R.time - this.lineT > 9) { R.speak(r, 'abstand'); this.lineT = R.time; m.aimedAt += 0.9; } }
     if (this.temper === 'opportunist' && R.time - m.since > 5) this.tempt(R, q, d);
   }
   /** Opportunists wait for a good moment. */
@@ -207,9 +207,10 @@ export class Brain {
       const on = !mach || (mach.alert === 2 && (mach.target === r.id || this.isFriend(mach.target)));
       if (mach && !on) { // unseen machine nearby: keep away, or quietly wait
         if (mach.type === 'ober' || mach.type === 'steiger') { if (this.mode !== 'hide') { if (mach.type === 'ober' && this.rng.chance(0.4)) R.speak(r, 'gross'); this.setHide(R, 'hide'); } this.modeT = t + 3; return; }
+        this.wary = t + 2.5;
       } else {
         let nerve = this.tr.brave + (hp - 0.5) * 0.8 + (this.mates.size || this.followOf ? 0.25 : 0);
-        if (mach) nerve -= mach.type === 'ober' ? 9 : mach.type === 'steiger' ? 0.75 : mach.type === 'brenner' ? 0.45 : mach.type === 'posten' ? 0.5 : mach.type === 'walze' ? 0.2 : 0;
+        if (mach) nerve -= 0.22 + (mach.type === 'ober' ? 9 : mach.type === 'steiger' ? 0.75 : mach.type === 'brenner' ? 0.45 : mach.type === 'posten' ? 0.5 : mach.type === 'walze' ? 0.2 : 0);
         else if ((dg.e as Raider).downed) nerve += 0.5;
         if (ammo < 3) nerve = -1;
         if (mach && this.foe !== mach.id && this.rng.chance(0.35)) R.speak(r, 'maschine');
@@ -248,8 +249,8 @@ export class Brain {
   private go(R: Raid, c: Cmd, x: number, z: number, dt: number, sprint: boolean, sneak = false): boolean {
     const r = this.r;
     this.pathT -= dt;
-    const last = this.path?.[this.path.length - 1];
-    if (!this.path || (this.pathT <= 0 && last && Math.hypot(last.x - x, last.z - z) > 1.6)) {
+    const last = this.path?.[this.path.length - 1] ?? r;
+    if (!this.path || (this.pathT <= 0 && Math.hypot(last.x - x, last.z - z) > 1.6)) {
       if (R.pathBudget <= 0) return false;
       R.pathBudget--; this.pathT = 0.9; this.path = R.w.path(r.x, r.z, x, z, 1) ?? [];
     }
@@ -304,7 +305,7 @@ export class Brain {
   }
   private lootBox(R: Raid, c: Cmd, b: LootBox, dt: number) {
     const r = this.r, d = Math.hypot(b.x - r.x, b.z - r.z);
-    if (d > 1.5 && !this.go(R, c, b.x, b.z, dt, d > 25 && this.temper !== 'scheu')) return;
+    if (d > 1.5 && !this.go(R, c, b.x, b.z, dt, d > 25 && this.temper !== 'scheu' && this.wary < R.time - 6, this.wary > R.time)) return;
     if (Math.hypot(b.x - r.x, b.z - r.z) > 2.4) { this.visited.add(b.id); this.box = null; return; }
     c.crouch = true; this.lootT += dt;
     if (!b.opened && this.lootT > 1.3) { b.opened = true; R.ev('open', b.x, b.y, b.z, { id: r.id, type: b.type }); R.noise(b.x, b.z, 7, 'loot', r.id); }
@@ -319,7 +320,7 @@ export class Brain {
     if (this.box && this.visited.has(this.box.id)) this.box = null;
     if (!this.box) { this.box = this.nearBox(R, 70); this.lootT = 0; this.path = null; }
     if (this.box) { this.lootBox(R, c, this.box, dt); return; }
-    if (!this.wander || this.go(R, c, this.wander.x, this.wander.z, dt, false)) { const p = this.rng.pick(R.map.pois); this.wander = { x: p.x + this.rng.range(-5, 5), z: p.z + this.rng.range(-5, 5) }; this.path = null; }
+    if (!this.wander || this.go(R, c, this.wander.x, this.wander.z, dt, false, this.wary > R.time)) { const p = this.rng.pick(R.map.pois); this.wander = { x: p.x + this.rng.range(-5, 5), z: p.z + this.rng.range(-5, 5) }; this.path = null; }
     void r;
   }
   private doExtract(R: Raid, c: Cmd, dt: number) {
@@ -338,9 +339,9 @@ export class Brain {
       this.go(R, c, p.x, p.z, dt, true); return;
     }
     const p = toWorld(e.spot, 3.2, 3.6);
-    if (e.state === 'idle') { if (Math.hypot(p.x - r.x, p.z - r.z) > 1 && !this.go(R, c, p.x, p.z, dt, Math.hypot(p.x - r.x, p.z - r.z) > 14 && r.stam > 30)) return; if (e.t === 0) c.interact = true; if (this.rng.chance(0.02)) R.speak(r, 'lift'); return; }
+    if (e.state === 'idle') { if (Math.hypot(p.x - r.x, p.z - r.z) > 1 && !this.go(R, c, p.x, p.z, dt, Math.hypot(p.x - r.x, p.z - r.z) > 14 && r.stam > 30)) return; if (e.t === 0) c.interact = true; if (R.time - this.lineT > 25) { this.lineT = R.time; R.speak(r, 'lift'); } return; }
     // called: wait somewhere less exposed
-    if (this.ex.x !== e.spot.x) { this.ex = { x: e.spot.x, z: e.spot.z }; let b: { x: number; z: number } | null = null, bd = 11; for (const q of R.map.bushes) { const d = Math.hypot(q.x - e.spot.x, q.z - e.spot.z); if (!q.burnt && d < bd) { bd = d; b = q; } } this.hideAt = b ? { x: b.x, z: b.z } : toWorld(e.spot, -4, 1); }
+    if (this.ex.x !== e.spot.x || (this.hideAt && Math.hypot(this.hideAt.x - e.spot.x, this.hideAt.z - e.spot.z) > 14)) { this.ex = { x: e.spot.x, z: e.spot.z }; let b: { x: number; z: number } | null = null, bd = 11; for (const q of R.map.bushes) { const d = Math.hypot(q.x - e.spot.x, q.z - e.spot.z); if (!q.burnt && d < bd) { bd = d; b = q; } } this.hideAt = b ? { x: b.x, z: b.z } : toWorld(e.spot, -4, 1); }
     if (!this.hideAt || this.go(R, c, this.hideAt.x, this.hideAt.z, dt, false)) { c.crouch = true; c.aim = R.time * 0.6; }
   }
   private doFlee(R: Raid, c: Cmd, dt: number) {

@@ -262,6 +262,7 @@ export class World {
     }
     this.clear.fill(6);
     const q: number[] = [];
+    this.areas.clear();
     for (let k = 0; k < NAV * NAV; k++) if (this.blocked[k]) { this.clear[k] = 0; q.push(k); }
     for (let qi = 0; qi < q.length; qi++) {
       const k = q[qi], d = this.clear[k] + 1, i = k % NAV, j = (k / NAV) | 0;
@@ -323,9 +324,28 @@ export class World {
   private run = 0;
   private heapK = new Int32Array(NAV * NAV * 2);
   private heapF = new Float32Array(NAV * NAV * 2);
+  private areas = new Map<number, Int32Array>();
+  /** Labels connected ground for a given width, so that nobody searches the whole map for a way that does not exist. */
+  private area(clear: number): Int32Array {
+    let L = this.areas.get(clear); if (L) return L;
+    L = new Int32Array(NAV * NAV); this.areas.set(clear, L); const st: number[] = []; let id = 0;
+    for (let k = 0; k < L.length; k++) {
+      if (L[k] || this.clear[k] < clear) continue;
+      L[k] = ++id; st.push(k);
+      while (st.length) { const q = st.pop()!, i = q % NAV; for (const m of [i > 0 ? q - 1 : -1, i < NAV - 1 ? q + 1 : -1, q - NAV, q + NAV]) if (m >= 0 && m < L.length && !L[m] && this.clear[m] >= clear) { L[m] = id; st.push(m); } }
+    }
+    return L;
+  }
+  /** The spot closest to (x, z) that can be reached from `from`. */
+  private reachable(from: { x: number; z: number }, to: { x: number; z: number }, clear: number): { x: number; z: number } | null {
+    const L = this.area(clear), id = L[this.idx(from.x, from.z)]; if (!id || L[this.idx(to.x, to.z)] === id) return to;
+    for (let r = 1; r < 40; r++) { let b: { x: number; z: number } | null = null, bd = 1e9; for (let k = 0; k < r * 8; k++) { const a = (k / (r * 8)) * Math.PI * 2, x = Math.floor(to.x + Math.sin(a) * r) + 0.5, z = Math.floor(to.z + Math.cos(a) * r) + 0.5, d = Math.hypot(x - to.x, z - to.z); if (d < bd && Math.abs(x) < HALF && Math.abs(z) < HALF && L[this.idx(x, z)] === id) { bd = d; b = { x, z }; } } if (b) return b; }
+    return null;
+  }
   path(x0: number, z0: number, x1: number, z1: number, clear = 1, cost?: (x: number, z: number) => number): { x: number; z: number }[] | null {
-    const a = this.nearestFree(x0, z0, clear) ?? this.nearestFree(x0, z0, 1), b = this.nearestFree(x1, z1, clear);
-    if (!a || !b) return null;
+    const a = this.nearestFree(x0, z0, clear) ?? this.nearestFree(x0, z0, 1), b1 = this.nearestFree(x1, z1, clear);
+    if (!a || !b1) return null;
+    const b = this.reachable(a, b1, clear); if (!b) return null;
     if (!cost && this.walkLine(a.x, a.z, b.x, b.z, clear)) return [b];
     const S = this.idx(a.x, a.z), T = this.idx(b.x, b.z), run = ++this.run, K = this.heapK, F = this.heapF;
     const ti = T % NAV, tj = (T / NAV) | 0;

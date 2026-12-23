@@ -26,7 +26,7 @@ const BASE: Record<MapId, Atmos> = {
 };
 export function atmos(map: MapId, cond: CondId): Atmos {
   const a = { ...BASE[map] };
-  if (cond === 'nacht') Object.assign(a, { sun: [-0.4, 0.8, -0.45], sunCol: 0x93aee0, sunI: map === 'siedlung' ? 0.7 : 0.95, sky: 0x33425e, ground: 0x15171c, hemiI: 0.85, fog: map === 'restloch' ? 0x1a1a22 : map === 'ebbe' ? 0x18242a : 0x11161f, near: 7, far: 30, dark: 0.85, exp: 1.4, sat: 0.75, gain: [0.92, 0.98, 1.1], lift: [0, 0.002, 0.01], motes: a.motes * 0.4 });
+  if (cond === 'nacht') Object.assign(a, { sun: [-0.4, 0.8, -0.45], sunCol: 0x93aee0, sunI: map === 'siedlung' ? 0.7 : 0.95, sky: 0x33425e, ground: 0x181b22, hemiI: 1.15, fog: map === 'restloch' ? 0x1a1a22 : map === 'ebbe' ? 0x18242a : 0x11161f, near: 7, far: 30, dark: 0.85, exp: 1.4, sat: 0.75, gain: [0.92, 0.98, 1.1], lift: [0, 0.002, 0.01], motes: a.motes * 0.4 });
   if (cond === 'sturm') Object.assign(a, { sunI: a.sunI * 0.45, hemiI: a.hemiI * 0.9, near: 5, far: 24, wind: 3.4, motes: 2.2, rain: map === 'restloch' ? 0 : 2, wet: map === 'restloch' ? 0 : 1, fog: map === 'restloch' ? 0x6b4a30 : a.fog, dark: Math.max(0.4, a.dark), con: 1.02 });
   return a;
 }

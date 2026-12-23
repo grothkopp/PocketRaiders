@@ -197,7 +197,7 @@ const FRAG_END = /* glsl */ `
   if (vM.x > 3.5 && vM.x < 4.5) col = uGlow * vM.y;
   #endif
   #ifdef FLASH
-  col = mix(col, vec3(1.0, 0.75, 0.55), uFlash * 0.55);
+  col = mix(col, vec3(1.0, 0.75, 0.55), uFlash * 0.34);
   #endif
   float hgt = vW.y - uPlayer.y;
   float vs = mix(1.0, mix(visAt(vW), 1.0, smoothstep(3.0, 8.0, hgt) * 0.55), uVisOn);

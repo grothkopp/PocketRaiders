@@ -56,7 +56,7 @@ export class Raid {
     let k = 0;
     for (const e of m.exits) this.exits.push({ spot: e, state: 'idle', t: 0, by: 0, closeAt: e.hatch ? D * 0.98 : [D * 0.55, D * 0.75, D, D][order[k++]] });
 
-    const spawns = r.shuffle([...m.spawns]);
+    const spawns = r.shuffle([...m.spawns]), s0 = spawns[0], far = (q: { x: number; z: number }) => +(Math.hypot(q.x - s0.x, q.z - s0.z) > 48); spawns.sort((a, b) => (a === s0 ? -1 : b === s0 ? 1 : far(b) - far(a)));
     const pl = (this.player = new Raider('', true));
     pl.equip(o.kit); pl.canaryLvl = o.canary;
     this.placeRaider(pl, spawns[0]);
@@ -67,14 +67,14 @@ export class Raid {
       if (!r.chance(p)) continue;
       for (let i = 0; i < n; i++) this.addMachine(s.type as MType, s.x + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.z + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.r);
     }
-    const nR = o.raiders ?? (o.easy ? 5 : 7);
+    const nR = o.raiders ?? (o.easy ? 3 : 5);
     let si = 1;
     for (let i = 0; i < nR; i++, si++) {
       if (!spawns[si]) break;
       this.addBot(spawns[si]);
       if (i === 1 && !o.easy && r.chance(0.6)) this.addDuo(spawns[si]);
     }
-    this.lateT = r.range(110, 190);
+    this.lateT = r.range(35, 70);
     this.giantAt = D * (o.cond === 'nacht' ? 0.2 : 0.42) * r.range(0.8, 1.2);
     for (const q of this.machines) partsUpdate(this, q, 0);
   }
@@ -93,7 +93,7 @@ export class Raid {
     q.equip(AI_KITS(r, temper, this.o.easy ? 0 : 1));
     q.voice = r.next();
     this.placeRaider(q, s);
-    this.brains.set(q.id, new Brain(q, temper, r));
+    this.brains.set(q.id, new Brain(q, temper, r, this.time));
     return q;
   }
   private addBot(s: { x: number; z: number }) {
@@ -176,9 +176,9 @@ export class Raid {
   private director(dt: number) {
     const D = this.duration, t = this.time;
     if (t > this.lateT) { // latecomers arrive in a running raid
-      this.lateT = t < D * 0.55 ? t + this.rng.range(110, 170) : 1e9;
+      this.lateT = t < D * 0.72 ? t + this.rng.range(35, 75) : 1e9;
       const far = this.map.spawns.filter((s) => this.raiders.every((q) => Math.hypot(q.x - s.x, q.z - s.z) > 42));
-      if (far.length && this.brains.size < 9 && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
+      if (far.length && this.raiders.filter((q) => !q.dead && !q.gone).length < (this.o.easy ? 5 : 7) && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
     }
     if (t > this.waveT) { // reinforcements from the edge
       this.waveT = t + this.rng.range(80, 120);

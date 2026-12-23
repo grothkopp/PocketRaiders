@@ -197,12 +197,12 @@ export class GameView {
   }
   private camera(dt: number) {
     const p = this.R.player, S = this.stage; if (this.debugFree) { S.placeCamera(dt); return; }
-    const ws = p.stats, ahead = p.aiming ? (ws?.scoped ? 7.5 : 4.2) * (ws ? clamp(ws.range / 28, 0.7, 1.25) : 1) : 0, sp = Math.hypot(p.vx, p.vz);
+    const ws = p.stats, ahead = p.aiming ? (ws?.scoped ? 8 : 4.8) * (ws ? clamp(ws.range / 28, 0.7, 1.25) : 1) : 0, sp = Math.hypot(p.vx, p.vz);
     const tx = p.x + Math.sin(p.yaw) * ahead + (p.aiming ? 0 : clamp(p.vx, -6, 6) * 0.33), tz = p.z + Math.cos(p.yaw) * ahead * 1.1 + (p.aiming ? 0 : clamp(p.vz, -6, 6) * 0.36);
     this.lx = damp(this.lx, tx, 4.2, dt); this.lz = damp(this.lz, tz, 4.2, dt); this.ly = damp(this.ly, p.y, 6, dt);
     const giant = this.R.machines.find((m) => m.type === 'ober' && !m.dead), gd = giant ? Math.hypot(giant.x - p.x, giant.z - p.z) : 99;
-    const want = (p.indoors >= 0 ? 13.2 : 14.8) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
-    S.dist = this.zoom; S.look.set(this.lx, this.ly + 1, this.lz - 0.3); S.focus.set(p.x, p.y, p.z);
+    const want = (p.indoors >= 0 ? 12.6 : 14.6) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
+    S.dist = this.zoom; S.look.set(this.lx, this.ly + 1, this.lz - 0.6); S.focus.set(p.x, p.y, p.z);
     // arrival: low behind the shoulder, then up into the air
     if (this.intro > 0) { this.intro -= dt; const k = smooth(0, 2.4, this.intro), a = p.yaw + 0.35 + (3.4 - this.intro) * 0.05, D = 4.2; const x = p.x - Math.sin(a) * D, z = p.z - Math.cos(a) * D, h = this.R.w.ray(p.x, p.y + 1.6, p.z, x, p.y + 1.7, z, SHOT); S.cine = { pos: (S.cine?.pos ?? new THREE.Vector3()).set(lerp(p.x, h.x, 0.92), Math.max(this.R.w.h(h.x, h.z) + 0.6, p.y + 1.5), lerp(p.z, h.z, 0.92)), at: (S.cine?.at ?? new THREE.Vector3()).set(p.x + Math.sin(p.yaw) * 9, p.y + 3.6, p.z + Math.cos(p.yaw) * 9), k, fov: 58 }; if (this.intro <= 0) S.cine = null; }
     if (this.outro > 0 && this.exitAt) { /* the winner rides down with the cage */ S.dist = this.zoom - this.outro * 2; }
