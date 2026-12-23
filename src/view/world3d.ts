@@ -288,7 +288,7 @@ export class World3D {
     for (const b of this.barrels) if (b.b.dead) b.mesh.visible = false;
     void smooth; void R;
   }
-  dispose() { for (const d of this.disposables) d.dispose(); for (const g of this.boxGeo.values()) g.dispose(); this.mat.dispose(); this.group.removeFromParent(); }
+  dispose() { for (const d of this.disposables) d.dispose(); for (const g of this.boxGeo.values()) g.dispose(); this.mat.dispose(); this.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.group.removeFromParent(); }
 }
 const INKC = 0x202427;
 void U;
