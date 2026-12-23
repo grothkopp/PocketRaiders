@@ -14,6 +14,12 @@ function noiseTex() {
     const g = (p: number, q: number) => a[(((q % nx) + nx) % nx) * nx + (((p % nx) + nx) % nx)];
     return (g(i, j) * (1 - fx) + g(i + 1, j) * fx) * (1 - fy) + (g(i, j + 1) * (1 - fx) + g(i + 1, j + 1) * fx) * fy;
   };
+  /** Periodic gradient noise, 0..1. Unlike value noise it shows no grid. */
+  const grad = (a: Float32Array, nx: number, u: number, v: number) => {
+    const x = u * nx, y = v * nx, i = Math.floor(x), j = Math.floor(y), fx = x - i, fy = y - j, sx = fx * fx * fx * (fx * (fx * 6 - 15) + 10), sy = fy * fy * fy * (fy * (fy * 6 - 15) + 10);
+    const g = (p: number, q: number, dx: number, dy: number) => { const t = a[(((q % nx) + nx) % nx) * nx + (((p % nx) + nx) % nx)] * 6.2831853; return Math.cos(t) * dx + Math.sin(t) * dy; };
+    return 0.5 + 0.75 * ((g(i, j, fx, fy) * (1 - sx) + g(i + 1, j, fx - 1, fy) * sx) * (1 - sy) + (g(i, j + 1, fx, fy - 1) * (1 - sx) + g(i + 1, j + 1, fx - 1, fy - 1) * sx) * sy);
+  };
   const L = [4, 8, 16, 32, 64, 128].map((n) => [n, lat(n)] as const);
   const cells: [number, number][] = [];
   for (let j = 0; j < 9; j++) for (let i = 0; i < 9; i++) cells.push([(i + r.next()) / 9, (j + r.next()) / 9]);
@@ -21,7 +27,7 @@ function noiseTex() {
   for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
     const u = x / N, v = y / N, k = (y * N + x) * 4;
     let f = 0, a = 0.5, s = 0;
-    for (let o = 0; o < 5; o++) { f += per(L[o][1], L[o][0], u, v) * a; s += a; a *= 0.55; }
+    for (let o = 0; o < 6; o++) { f += grad(L[o][1], L[o][0], u, v) * a; s += a; a *= 0.6; }
     const wu = u + (per(L[3][1], 32, u, v) - 0.5) * 0.05, wv = v + (per(L[3][1], 32, v, u) - 0.5) * 0.05;
     let d1 = 9, d2 = 9;
     const ci = Math.floor(wu * 9), cj = Math.floor(wv * 9);
@@ -30,7 +36,7 @@ function noiseTex() {
       let dx = Math.abs(c[0] - wu), dy = Math.abs(c[1] - wv); dx = Math.min(dx, Math.abs(1 - dx)); dy = Math.min(dy, Math.abs(1 - dy));
       const e = Math.hypot(dx, dy); if (e < d1) { d2 = d1; d1 = e; } else if (e < d2) d2 = e;
     }
-    d[k] = (f / s) * 255;
+    d[k] = Math.max(0, Math.min(1, 0.5 + (f / s - 0.5) * 1.7)) * 255;
     d[k + 1] = (per(L[5][1], 128, u, v) * 0.5 + r.next() * 0.5) * 255;
     const sx = Math.floor(u * 64), fx = u * 64 - sx;
     d[k + 2] = (st[sx] * (1 - fx) + st[(sx + 1) % 64] * fx) * (0.45 + 0.55 * per(st2, 8, u, v)) * 255;
@@ -41,6 +47,16 @@ function noiseTex() {
   return t;
 }
 
+/** Loose stones and clods as a height field, used for relief on the ground. r = stones, g = clods, b = scratches. */
+function gritTex() {
+  const N = 256, h = new Float32Array(N * N), c = new Float32Array(N * N), l = new Float32Array(N * N), r = new Rng(17), d = new Uint8Array(N * N * 4);
+  const stamp = (n: number, r0: number, r1: number, to: Float32Array, a: number) => { for (let i = 0; i < n; i++) { const x = r.next() * N, y = r.next() * N, q = r0 + (r1 - r0) * r.next() ** 3, sq = r.range(0.6, 1), an = r.range(0, 3.14), cs = Math.cos(an), sn = Math.sin(an), k = Math.ceil(q); for (let b = -k; b <= k; b++) for (let e = -k; e <= k; e++) { const u = (e * cs + b * sn) / q, v = (b * cs - e * sn) / (q * sq), w = u * u + v * v; if (w >= 1) continue; const id = ((Math.floor(y + b) + N) % N) * N + ((Math.floor(x + e) + N) % N); to[id] = Math.max(to[id], Math.sqrt(1 - w) * a * (0.5 + q / r1)); } } };
+  stamp(900, 1.2, 5.5, h, 0.7); stamp(260, 5, 15, c, 0.5); stamp(1500, 2, 5, c, 0.22);
+  for (let i = 0; i < 120; i++) { let x = r.next() * N, y = r.next() * N, a = r.range(0, 6.28); const n = r.int(8, 46), k = r.range(0.25, 0.9); for (let j = 0; j < n; j++) { a += r.range(-0.12, 0.12); x += Math.cos(a); y += Math.sin(a); l[((Math.floor(y) % N) + N) % N * N + (((Math.floor(x) % N) + N) % N)] = k; } }
+  for (let i = 0; i < N * N; i++) { d[i * 4] = Math.min(1, h[i]) * 255; d[i * 4 + 1] = Math.min(1, c[i] + r.next() * 0.06) * 255; d[i * 4 + 2] = l[i] * 255; d[i * 4 + 3] = 255; }
+  const t = new THREE.DataTexture(d, N, N, THREE.RGBAFormat); t.wrapS = t.wrapT = THREE.RepeatWrapping; t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.anisotropy = 4; t.needsUpdate = true; return t;
+}
+
 export const visData = new Float32Array(VIS_N).fill(99);
 export const visTex = new THREE.DataTexture(visData, VIS_N, 1, THREE.RedFormat, THREE.FloatType);
 visTex.needsUpdate = true;
@@ -49,7 +65,7 @@ const v3 = (n: number) => Array.from({ length: n }, () => new THREE.Vector3());
 const v4 = (n: number) => Array.from({ length: n }, () => new THREE.Vector4());
 /** Uniforms shared by every material in the scene. */
 export const U = {
-  uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() }, uVis: { value: visTex }, uVisOn: { value: 1 }, uNoise: { value: null as THREE.Texture | null },
+  uTime: { value: 0 }, uPlayer: { value: new THREE.Vector3() }, uVis: { value: visTex }, uVisOn: { value: 1 }, uNoise: { value: null as THREE.Texture | null }, uGrit: { value: null as THREE.Texture | null },
   uFogCol: { value: new THREE.Color(0x555555) }, uFog: { value: new THREE.Vector4(14, 40, -99, 0.1) }, uCine: { value: 0 },
   uDust: { value: new THREE.Color(0x8a7a60) }, uDustA: { value: 0.3 }, uWet: { value: 0 },
   uIn: { value: new THREE.Vector4() }, uInCS: { value: new THREE.Vector4(1, 0, 0, 0) },
@@ -57,7 +73,7 @@ export const U = {
   uLp: { value: v4(MAX_L) }, uLc: { value: v4(MAX_L) }, uLd: { value: v4(MAX_L) }, uLn: { value: 0 },
   uWind: { value: 1 }, uPush: { value: v4(6) },
 };
-export function initShared() { if (!U.uNoise.value) U.uNoise.value = noiseTex(); }
+export function initShared() { if (!U.uNoise.value) { U.uNoise.value = noiseTex(); U.uGrit.value = gritTex(); } }
 
 const VERT_HEAD = /* glsl */ `
 varying vec3 vW; varying vec3 vP; varying vec2 vM;
@@ -132,6 +148,11 @@ if (uFade < 0.99 && uFade <= bayer(gl_FragCoord.xy)) discard;
 #endif
 `;
 const FRAG_DETAIL = /* glsl */ `
+#ifdef LOCAL
+#define DUSTK 0.3
+#else
+#define DUSTK 1.0
+#endif
 vec3 wn = normalize(cross(dFdx(vW), dFdy(vW)));
 #ifdef LOCAL
 vec3 tp = vP * 1.7 + 3.0;
@@ -155,16 +176,19 @@ if (mid < 0.5) {
 } else if (mid > 4.5 && mid < 5.5) {
   diffuseColor.rgb *= 0.78 + 0.35 * n2.r + 0.12 * (n2.g - 0.5);
 }
-if (mid < 2.5 || mid > 4.5) diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.6 + 0.6 * n2.r), smoothstep(0.55, 0.95, wn.y) * uDustA * smoothstep(0.25, 0.65, n1.r));
+if (mid < 2.5 || mid > 4.5) diffuseColor.rgb = mix(diffuseColor.rgb, uDust * (0.6 + 0.6 * n2.r), smoothstep(0.55, 0.95, wn.y) * uDustA * DUSTK * smoothstep(0.25, 0.65, n1.r));
 #ifndef LOCAL
 diffuseColor.rgb *= 1.0 - uWet * 0.35;
 #endif
-if (!gl_FrontFacing) diffuseColor.rgb = vec3(0.018, 0.017, 0.016);
+if (!gl_FrontFacing && (mid < 2.5 || mid > 3.5)) diffuseColor.rgb = vec3(0.018, 0.017, 0.016);
 `;
 const FRAG_END = /* glsl */ `
 {
   vec3 fn = normalize(cross(dFdx(vW), dFdy(vW)));
   vec3 col = gl_FragColor.rgb + diffuseColor.rgb * dynLight(vW, fn);
+  #ifdef LOCAL
+  { vec3 vd = normalize(cameraPosition - vW); float rim = pow(1.0 - max(0.0, dot(vd, fn)), 2.5); col += (uFogCol * 0.9 + 0.03) * rim * 0.55 + diffuseColor.rgb * 0.10; }
+  #endif
   #ifdef WETSPEC
   col += wetSpec;
   #endif

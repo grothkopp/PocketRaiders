@@ -12,6 +12,17 @@ import { PALS } from './atmos';
 
 const CH = 45, NC = Math.ceil((EXT * 2) / CH);
 
+/** Two passes of a running average over the red channel. Canvas filters are missing in Safari. */
+function soften(a: Uint8ClampedArray, S: number, r: number) {
+  const t = new Uint8Array(S);
+  for (let pass = 0; pass < 2; pass++) for (const [st, ln] of [[4, S * 4], [S * 4, 4]]) for (let j = 0; j < S; j++) {
+    let sum = 0; const o = j * ln, n = r * 2 + 1;
+    for (let i = -r; i <= r; i++) sum += a[o + Math.max(0, Math.min(S - 1, i)) * st];
+    for (let i = 0; i < S; i++) { t[i] = sum / n; sum += a[o + Math.min(S - 1, i + r + 1) * st] - a[o + Math.max(0, i - r) * st]; }
+    for (let i = 0; i < S; i++) a[o + i * st] = t[i];
+  }
+}
+
 /** Packs roads, wetness and contact shadow of the whole map into one texture. */
 function splat(map: GameMap) {
   const S = 1024, k = S / (EXT * 2), cv = () => { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true })!; g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.setTransform(k, 0, 0, k, S / 2, S / 2); return g; };
@@ -25,45 +36,54 @@ function splat(map: GameMap) {
   road.globalCompositeOperation = 'destination-out';
   for (const rd of map.roads) if (rd.k === 'asphalt') for (let i = 0; i < rd.pts.length - 1; i++) { const [a, b] = [rd.pts[i], rd.pts[i + 1]], L = Math.hypot(b[0] - a[0], b[1] - a[1]); for (let q = 0; q < L / 5; q++) { const t = r.next(), n = r.range(-0.5, 0.5) * rd.w; road.fillStyle = `rgba(0,0,0,${r.range(0.4, 0.95)})`; road.beginPath(); road.ellipse(a[0] + (b[0] - a[0]) * t - ((b[1] - a[1]) / L) * n, a[1] + (b[1] - a[1]) * t + ((b[0] - a[0]) / L) * n, r.range(0.3, 1.5), r.range(0.3, 1.1), r.range(0, 3), 0, TAU); road.fill(); } }
   road.globalCompositeOperation = 'destination-over'; road.fillStyle = '#000'; road.fillRect(-EXT, -EXT, EXT * 2, EXT * 2);
-  ao.fillStyle = '#fff'; ao.filter = 'blur(3.2px)';
+  ao.fillStyle = '#fff';
   for (const c of map.world.colliders) { if (c.y0 > map.world.h(c.x, c.z) + 1.5) continue; ao.save(); ao.translate(c.x, c.z); if (c.box) { ao.rotate(-Math.atan2(c.s, c.c)); const e = 0.3; ao.fillRect(-c.hx - e, -c.hz - e, (c.hx + e) * 2, (c.hz + e) * 2); } else { ao.beginPath(); ao.arc(0, 0, c.hx + 0.3, 0, TAU); ao.fill(); } ao.restore(); }
   const A = road.getImageData(0, 0, S, S).data, B = dirt.getImageData(0, 0, S, S).data, C = ao.getImageData(0, 0, S, S).data, d = new Uint8Array(S * S * 4);
+  soften(C, S, 3); soften(A, S, 1); soften(B, S, 2);
   for (let i = 0; i < S * S; i++) { d[i * 4] = A[i * 4]; d[i * 4 + 1] = B[i * 4]; d[i * 4 + 3] = C[i * 4]; }
   const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   return t;
 }
 
 const GROUND_HEAD = /* glsl */ `
-uniform sampler2D uSplat; uniform vec3 uDirt, uDirt2, uGrass, uRock, uAsph; uniform vec3 uSkyC; uniform vec3 uSunD; uniform vec3 uSunC;
+uniform sampler2D uSplat, uGrit; uniform vec3 uDirt, uDirt2, uGrass, uRock, uAsph; uniform float uGrassK; uniform vec3 uSkyC; uniform vec3 uSunD; uniform vec3 uSunC;
 vec3 wetSpec;
+mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 `;
 const GROUND_MID = /* glsl */ `
 vec3 wn = normalize(vWN);
 vec4 sp = texture2D(uSplat, vW.xz / ${(EXT * 2).toFixed(1)} + 0.5);
-vec4 a1 = texture2D(uNoise, vW.xz * 0.018), a2 = texture2D(uNoise, vW.xz * 0.09 + 0.2), a3 = texture2D(uNoise, vW.xz * 0.43), a4 = texture2D(uNoise, vW.zx * 1.3);
+vec2 p = vW.xz, p2 = turn(0.7) * p, p3 = turn(2.1) * p;
+vec4 a1 = texture2D(uNoise, p * 0.011), a2 = texture2D(uNoise, p2 * 0.047 + 0.2), a3 = texture2D(uNoise, p3 * 0.17), a4 = texture2D(uNoise, p2 * 0.71);
+// loose stones and clods catch the light, which is what makes soil read as soil
+vec2 sd = uSunD.xz * 0.035; vec4 g1 = texture2D(uGrit, p3 * 0.21), g1b = texture2D(uGrit, p3 * 0.21 + turn(2.1) * sd * 0.21), g2 = texture2D(uGrit, p2 * 0.075 + 0.4), g2b = texture2D(uGrit, (p2 + turn(0.7) * sd * 2.5) * 0.075 + 0.4);
 float steep = smoothstep(0.86, 0.66, wn.y);
-float gr = smoothstep(0.46, 0.62, a1.r * 0.7 + a2.r * 0.36) * (1.0 - steep);
-vec3 c = mix(uDirt2, uDirt, smoothstep(0.3, 0.7, a2.r * 0.6 + a3.r * 0.4));
-c = mix(c, uGrass * (0.7 + 0.6 * a3.r), gr * 0.8 * (1.0 - sp.g * 0.8));
-c *= 0.78 + 0.3 * a4.g + 0.22 * (a3.r - 0.5);
-c = mix(c, c * 0.72, smoothstep(0.12, 0.0, a3.a) * (1.0 - gr));
-// ruts and gravel on tracks
-c = mix(c, uDirt * (0.55 + 0.5 * a4.r), sp.g * 0.7);
-vec4 rk = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 2.2) * 0.11);
-c = mix(c, uRock * (0.45 + 0.75 * rk.r) * mix(0.7, 1.0, smoothstep(0.02, 0.2, rk.a)) * (0.8 + 0.3 * sin(vW.y * 5.0 + a2.r * 7.0)), steep);
-float as = smoothstep(0.35, 0.6, sp.r + (a3.r - 0.5) * 0.35);
-vec3 ac = uAsph * (0.72 + 0.3 * a2.r + 0.28 * a4.g) * mix(0.55, 1.0, smoothstep(0.015, 0.09, texture2D(uNoise, vW.xz * 0.045).a));
+float gr = smoothstep(0.42, 0.6, a1.r * 0.55 + a2.r * 0.5) * (1.0 - steep);
+float as = smoothstep(0.38, 0.6, sp.r + (a3.r - 0.5) * 0.55 + (a4.r - 0.5) * 0.25);
+float track = sp.g * (1.0 - as);
+vec3 c = mix(uDirt2, uDirt, smoothstep(0.25, 0.75, a2.r * 0.5 + a3.r * 0.5));
+c = mix(c, uDirt2 * 0.72, smoothstep(0.62, 0.8, a1.r) * 0.6);
+c = mix(c, uGrass * (0.55 + 0.9 * a4.r), gr * uGrassK * smoothstep(0.3, 0.55, a3.r + gr * 0.25) * (1.0 - track * 0.85));
+c = mix(c, uDirt * (0.7 + 0.45 * a4.r), track * 0.7);
+c *= 0.74 + 0.52 * a4.r;
+float peb = g1.r * (1.0 - gr * 0.7); c = mix(c, uRock * (0.8 + 0.7 * a4.r), smoothstep(0.12, 0.4, peb) * 0.7);
+float relief = (g1.r - g1b.r) * 1.5 * (1.0 - gr * 0.5) + (g2.g - g2b.g) * 1.2 + (g1.g - g1b.g) * 0.5;
+vec4 rk = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 2.2) * 0.07), rk2 = texture2D(uNoise, vec2(vW.x - vW.z, vW.y * 3.0) * 0.23);
+c = mix(c, uRock * (0.35 + 0.75 * rk.r + 0.35 * rk2.r) * mix(0.75, 1.0, smoothstep(0.02, 0.2, rk.a)) * (0.88 + 0.2 * sin(vW.y * 4.0 + a2.r * 9.0 + a1.r * 6.0)), steep);
+vec3 ac = uAsph * (0.62 + 0.5 * a2.r + 0.34 * a4.r) * mix(0.42, 1.0, smoothstep(0.01, 0.07, texture2D(uNoise, p2 * 0.031).a)) * mix(0.8, 1.0, smoothstep(0.01, 0.12, texture2D(uNoise, p3 * 0.09).a));
+ac = mix(ac, uDirt * 0.8, smoothstep(0.55, 0.75, a1.g * 0.05 + a3.r) * 0.45); ac *= 1.0 - g1.b * 0.2;
 c = mix(c, ac, as);
-c *= 1.0 - sp.a * 0.5;
-float pud = smoothstep(0.52, 0.6, a1.g * 0.02 + a2.r * 0.62 + (1.0 - a1.r) * 0.42) * uWet * (1.0 - steep) * (1.0 - sp.a);
+c *= 1.0 + relief * mix(1.0, 0.16, as) * (1.0 - steep * 0.6) * (1.0 - uWet * 0.3);
+c *= 1.0 - sp.a * 0.55;
+float pud = smoothstep(0.55, 0.64, a2.r * 0.6 + (1.0 - a1.r) * 0.42 + as * 0.03) * uWet * (1.0 - steep) * (1.0 - sp.a);
 c *= 1.0 - uWet * 0.3 - pud * 0.45;
 diffuseColor.rgb = c;
 {
-  vec3 vd = normalize(cameraPosition - vW); vec2 rip = (texture2D(uNoise, vW.xz * 0.35 + uTime * 0.07).rg - 0.5) * 0.12;
+  vec3 vd = normalize(cameraPosition - vW); vec2 rip = (texture2D(uNoise, vW.xz * 0.35 + uTime * 0.07).rg - 0.5) * 0.16;
   vec3 pn = normalize(vec3(rip.x, 1.0, rip.y)); vec3 h = normalize(vd + uSunD);
   float fr = 0.12 + 0.88 * pow(1.0 - max(0.0, dot(vd, pn)), 4.0);
-  wetSpec = pud * (uSkyC * fr * 1.6 + uSunC * pow(max(0.0, dot(pn, h)), 120.0) * 1.2);
-  for (int i = 0; i < ${8}; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6) continue; vec3 hh = normalize(vd + ld / l); wetSpec += pud * uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 60.0) * 1.4 * (1.0 - l / (uLp[i].w * 1.6)); }
+  wetSpec = pud * (uSkyC * fr * 1.5 + uSunC * pow(max(0.0, dot(pn, h)), 260.0) * 0.5);
+  for (int i = 0; i < ${8}; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5) continue; vec3 hh = normalize(vd + ld / l); wetSpec += pud * uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 170.0) * 0.8 * (1.0 - l / (uLp[i].w * 1.6)); }
 }
 `;
 
@@ -98,18 +118,25 @@ export class World3D {
     for (const l of m.lamps) if (l.h < 20 && l.h > 1) geo(G, l.x, l.z).push(l.x, l.y + l.h, l.z).box(0, 0, 1.25, 0.2, 0.05, 0.45, l.col, { m: GLOW, k: 2.2 }).pop();
     for (const rd of m.roads) if (rd.k === 'schiene') this.rails(rd.pts, geo.bind(null, G) as any, w);
     // grass and small stones
-    const n = Math.round(6200 * this.at.grassN);
+    const n = Math.round(15000 * this.at.grassN);
     for (let q = 0; q < n; q++) {
       const x = rng.range(-HALF - 6, HALF + 6), z = rng.range(-HALF - 6, HALF + 6), f = fbm(x * 0.05 + 3, z * 0.05 + 8, 2);
       if (w.slope(x, z) > 0.7 || w.waterDepth(x, z) > 0.2) continue;
       if (this.onRoad(x, z) && !rng.chance(0.12)) continue;
       if (raid && raid.inside(x, z) >= 0) continue;
       const g = geo(F, x, z), y = w.h(x, z);
-      if (rng.chance(0.86) && f > 0.36) {
-        const c = rgb(rng.chance(0.5) ? this.at.grass : rng.pick([P.leaf, P.leaf2])), t = rng.range(0.55, 1.35), h = rng.range(0.22, 0.75) * (f > 0.55 ? 1.35 : 1);
-        for (let b = 0; b < 6; b++) { const a = rng.range(0, TAU), o = rng.range(0, 0.22), le = rng.range(0.05, 0.4), bx = x + Math.sin(a) * o, bz = z + Math.cos(a) * o, k = h * rng.range(0.6, 1.1), wd = 0.035, lo: [number, number, number] = [c[0] * t * 0.45, c[1] * t * 0.45, c[2] * t * 0.45], hi: [number, number, number] = [c[0] * t * 1.2, c[1] * t * 1.2, c[2] * t * 1.1]; g.tri([bx - Math.cos(a) * wd, y - 0.03, bz + Math.sin(a) * wd], [bx + Math.cos(a) * wd, y - 0.03, bz - Math.sin(a) * wd], [bx + Math.sin(a) * le, y + k, bz + Math.cos(a) * le], lo, lo, hi, LEAF, 0, [0, 0, 1]); }
+      if (rng.chance(0.86) && f > rng.range(0.28, 0.5)) {
+        const c = rgb(rng.pick([this.at.grass, this.at.grass, P.leaf, P.leaf2, 0x8a7c58])), t = rng.range(1.0, 1.9), big = f > 0.56 && rng.chance(0.3), h = rng.range(0.24, 0.6) * (big ? 1.9 : 1), nb = big ? 11 : 6, sp = big ? 0.4 : 0.24;
+        for (let b = 0; b < nb; b++) { const a = rng.range(0, TAU), o = rng.range(0, sp), le = rng.range(0.05, 0.42) * h * 1.6, bx = x + Math.sin(a) * o, bz = z + Math.cos(a) * o, k = h * rng.range(0.6, 1.1), wd = 0.03 + h * 0.02, lo: [number, number, number] = [c[0] * t * 0.35, c[1] * t * 0.35, c[2] * t * 0.35], hi: [number, number, number] = [c[0] * t, c[1] * t, c[2] * t]; g.tri([bx - Math.cos(a) * wd, y - 0.03, bz + Math.sin(a) * wd], [bx + Math.cos(a) * wd, y - 0.03, bz - Math.sin(a) * wd], [bx + Math.sin(a) * le, y + k, bz + Math.cos(a) * le], lo, lo, hi, LEAF, 0, [0, 0, 1]); }
       } else if (rng.chance(0.5)) g.ball(x, y + 0.02, z, rng.range(0.07, 0.25), rng.range(0.05, 0.16), rng.range(0.07, 0.22), rng.pick([P.rubble, P.concrete]), { seg: 5, lump: 0.4 });
       if (q % 900 === 0) yield 0.6 + 0.12 * (q / n);
+    }
+    // things that fell over years ago and never got picked up
+    for (let q = 0; q < 520; q++) {
+      const cx = rng.range(-HALF, HALF), cz = rng.range(-HALF, HALF); if (w.slope(cx, cz) > 0.6 || w.waterDepth(cx, cz) > 0.1 || (raid && raid.inside(cx, cz) >= 0)) continue;
+      const n2 = rng.int(1, 5), kind = rng.int(0, 7);
+      for (let j = 0; j < n2; j++) { const x = cx + rng.range(-1.3, 1.3), z = cz + rng.range(-1.3, 1.3), y = w.h(x, z), g = geo(G, x, z); g.push(x, y, z, rng.range(0, 6.3)); this.junk(g, kind, rng); g.pop(); }
+      if (q % 80 === 0) yield 0.73;
     }
     // litter around houses
     for (const b of m.blds) for (let q = 0; q < 10; q++) { const p = toWorld(b, rng.range(-1, 1) * (b.w / 2 + 3), rng.range(-1, 1) * (b.d / 2 + 3)); if (raid && raid.inside(p.x, p.z) >= 0) continue; geo(F, p.x, p.z).box(p.x, w.h(p.x, p.z) + 0.04, p.z, rng.range(0.1, 0.5), 0.05, rng.range(0.1, 0.4), rng.pick([0x8a8678, 0x5a4a3a, 0x3d4648, 0x6e3a2a]), { m: CLOTH, ry: rng.range(0, 3) }); }
@@ -119,6 +146,19 @@ export class World3D {
     this.bushes(); this.water();
     if (raid) { this.makeExits(raid); this.syncBoxes(raid); for (const b of raid.barrels) this.addBarrel(b); }
     yield 1;
+  }
+  private junk(g: Geo, k: number, r: Rng) {
+    const P = this.pal;
+    switch (k) {
+      case 0: g.box(0, 0.05, 0, 0.24, 0.1, 0.12, r.pick([0x7a4432, 0x6a3a2c, 0x8a5a44]), { ry: r.range(0, 3), rz: r.range(-0.3, 0.3) }); break;
+      case 1: g.box(0, 0.05, 0, 0.14, 0.05, r.range(0.8, 2.2), r.pick([P.wood, 0x5a4836, 0x77654c]), { m: 2, rx: r.range(-0.08, 0.05) }); break;
+      case 2: g.push(0, 0.12, 0, 0, 1, r.chance(0.6) ? 0 : 1.2); g.cyl(0, -0.1, 0, 0.33, 0.33, 0.2, 10, 0x1d1d1e, { m: CLOTH, open: true }); g.cyl(0, -0.08, 0, 0.2, 0.2, 0.16, 8, 0x2a2828, { m: CLOTH }); g.pop(); break;
+      case 3: g.bar([0, 0.06, -r.range(0.4, 1.4)], [0, 0.06, 0.6], 0.09, r.pick([P.metal, 0x5e4030]), { m: METAL }); break;
+      case 4: g.box(0, 0.02, 0, r.range(0.5, 1.3), 0.03, r.range(0.4, 1), r.pick([P.metal, P.paint[0], P.paint[1]]), { m: METAL, rx: r.range(-0.12, 0.12), rz: r.range(-0.12, 0.12) }); break;
+      case 5: g.push(0, 0.15, 0, 0, 1, Math.PI / 2 * (r.chance(0.7) ? 1 : 0)); g.cyl(0, -0.16, 0, 0.13, 0.15, 0.32, 8, r.pick([P.paint[1], 0x8a8a80, P.paint[4]]), { m: METAL }); g.pop(); break;
+      case 6: for (let i = 0; i < 3; i++) g.ball(r.range(-0.4, 0.4), 0.05, r.range(-0.4, 0.4), r.range(0.12, 0.34), r.range(0.1, 0.24), r.range(0.12, 0.3), P.concrete, { seg: 5, lump: 0.45 }); break;
+      default: g.box(0, 0.015, 0, 0.3, 0.02, 0.21, 0x9a9684, { m: CLOTH }); break;
+    }
   }
   private onRoad(x: number, z: number) {
     for (const rd of this.map.roads) for (let i = 0; i < rd.pts.length - 1; i++) {
@@ -140,7 +180,7 @@ export class World3D {
     const sun = new THREE.Vector3(...at.sun).normalize();
     const mat = patch(new THREE.MeshLambertMaterial(), {
       noCut: true, wetSpec: true, key: 'ground', fragHead: 'varying vec3 vWN;\n' + GROUND_HEAD, fragMid: GROUND_MID,
-      own: { uSplat: { value: t }, uDirt: c(at.dirt), uDirt2: c(at.dirt2), uGrass: c(at.grass), uRock: c(at.rock), uAsph: c(at.asphalt), uSkyC: c(at.fog), uSunD: { value: sun }, uSunC: { value: new THREE.Color(at.sunCol).multiplyScalar(at.sunI * 0.3) } },
+      own: { uSplat: { value: t }, uGrit: U.uGrit, uGrassK: { value: at.grassK }, uDirt: c(at.dirt), uDirt2: c(at.dirt2), uGrass: c(at.grass), uRock: c(at.rock), uAsph: c(at.asphalt), uSkyC: c(at.fog), uSunD: { value: sun }, uSunC: { value: new THREE.Color(at.sunCol).multiplyScalar(at.sunI * 0.3) } },
     });
     const prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (s, r) => { prev.call(mat, s, r); s.vertexShader = 'varying vec3 vWN;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWN = objectNormal;'); };
@@ -167,7 +207,7 @@ export class World3D {
       diffuseColor.rgb = vec3(0.030, 0.036, 0.030);
       { vec2 r1 = texture2D(uNoise, vW.xz * 0.06 + uTime * 0.012).rg, r2 = texture2D(uNoise, vW.zx * 0.17 - uTime * 0.02).rg; vec3 pn = normalize(vec3((r1.x + r2.x - 1.0) * 0.32, 1.0, (r1.y + r2.y - 1.0) * 0.32));
       vec3 vd = normalize(cameraPosition - vW); float fr = 0.08 + 0.92 * pow(1.0 - max(0.0, dot(vd, pn)), 3.5); wetSpec = uSkyC * (fr * 1.5 + smoothstep(0.62, 0.72, r1.x * r2.x * 2.0) * 0.12);
-      for (int i = 0; i < 8; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6) continue; vec3 hh = normalize(vd + ld / l); wetSpec += uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 90.0) * (1.0 - l / (uLp[i].w * 1.6)); } }` });
+      for (int i = 0; i < 8; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5) continue; vec3 hh = normalize(vd + ld / l); wetSpec += uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 90.0) * (1.0 - l / (uLp[i].w * 1.6)); } }` });
     this.disposables.push(mat);
     for (const q of this.map.world.water) { const g = new THREE.CircleGeometry(q.r + 1.5, 40); g.rotateX(-Math.PI / 2); g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(9), 2)); const m = new THREE.Mesh(g, mat); m.position.set(q.x, q.y, q.z); this.group.add(m); this.disposables.push(g); }
   }
