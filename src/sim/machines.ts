@@ -172,6 +172,13 @@ function kill(R: Raid, m: Machine, owner: number) {
   if (!m.def.fly) R.dropMachine(m);
 }
 
+/** The shift is over: the Overman switches itself off. */
+export function release(R: Raid, m: Machine, q: Raider) {
+  if (m.dead) return;
+  m.dead = true; m.off = true; m.state = 'dead'; m.deadT = 0; m.alert = 0; m.mode = ''; q.kills.ober = (q.kills.ober ?? 0) + 1;
+  R.ev('released', m.x, m.y, m.z, { id: m.id, by: q.id });
+}
+
 // ---- Movement --------------------------------------------------------------
 function goTo(R: Raid, m: Machine, x: number, z: number, sp: number, dt: number, face = true) {
   m.pathT -= dt;
@@ -248,7 +255,7 @@ export function stepMachine(R: Raid, m: Machine, dt: number) {
       const g = R.w.h(m.x, m.z) + 0.25;
       if (m.y <= g) { m.y = g; R.dropMachine(m); if (m.type === 'nieter') R.explode(m.x, m.y + 0.3, m.z, 2.6, 30, m.hurtBy); else R.ev('crash', m.x, m.y, m.z); }
     }
-    if (m.type === 'ober' && m.y > R.w.h(m.x, m.z) + 2.6) { m.y -= Math.min(14, m.deadT * 5) * dt; if (m.y <= R.w.h(m.x, m.z) + 2.6) { R.ev('bigfall', m.x, m.y, m.z); R.dropMachine(m); for (const q of R.raiders) if (Math.hypot(q.x - m.x, q.z - m.z) < 4.5) R.hurtRaider(q, 200, m.id, 'stomp'); } }
+    if (m.type === 'ober' && m.y > R.w.h(m.x, m.z) + 2.6) { m.y -= (m.off ? Math.min(2.4, m.deadT * 0.8) : Math.min(14, m.deadT * 5)) * dt; if (m.y <= R.w.h(m.x, m.z) + 2.6) { R.ev('bigfall', m.x, m.y, m.z); R.dropMachine(m); for (const q of R.raiders) if (Math.hypot(q.x - m.x, q.z - m.z) < 4.5) R.hurtRaider(q, 200, m.id, 'stomp'); } }
     if (m.type === 'steiger') m.topple = Math.min(1, m.topple + dt * 2.5);
     return;
   }

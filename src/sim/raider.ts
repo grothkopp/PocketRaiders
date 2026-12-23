@@ -19,7 +19,7 @@ export const BASE_SLOTS = 6;
 export const packSlots = (p: Stack | null) => (p ? item(p.id).slots! : BASE_SLOTS);
 export function fitBag(k: Kit) { return resize(k.bag, packSlots(k.pack)); }
 
-export interface Action { t: number; dur: number; kind: 'reload' | 'use' | 'open' | 'call' | 'go' | 'hatch' | 'hack' | 'revive'; id?: string; ref?: unknown }
+export interface Action { t: number; dur: number; kind: 'reload' | 'use' | 'open' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter'; id?: string; ref?: unknown }
 
 let nextId = 1;
 export class Raider {
@@ -40,7 +40,7 @@ export class Raider {
   say: { key: string; text: number; t: number } | null = null;
   kills: Record<string, number> = {}; dmgDone = 0; looted = 0; helped = 0; murders = 0;
   voice = Math.random();
-  slowT = 0; throwCd = 0; fistCd = 0;
+  slowT = 0; cold = 0; throwCd = 0; fistCd = 0;
   canaryLvl = 1;
 
   constructor(public name: string, public isPlayer = false, public outfit = 0) {}

@@ -6,6 +6,7 @@ import { MACHINES, MTYPES } from '../data/machines';
 import { RECIPES, UPGRADES, WEAPON_UP, type UpId } from '../data/recipes';
 import { WHO, type Quest } from '../meta/quests';
 import { addMod, buy, canPay, claim, craft, dropMod, goalN, hasGear, have, kitValue, openQuests, questDone, questN, sellPrice, shopList, store, stow, upWeapon, upgrade, wipe, type Save } from '../meta/save';
+import { LETTERS } from '../data/letters';
 import { CONDS, MAPS, easy } from '../game/raidgame';
 import { at, move, outfit, slotFor, takeOff, wear, wearable, type Spot } from '../sim/gear';
 import { mk, put, sortSlots } from '../sim/inv';
@@ -31,7 +32,7 @@ type LSel = { side: 'kit'; s: Spot } | { side: 'stash'; i: number } | null;
 
 /** Level 4. The shaft on the left is the menu: tapping a level sends the cage there. */
 export class Base {
-  el = h('div.base'); private page = h('div.page'); private shaft = h('nav.shaft'); private cage = h('i.cage'); private note = h('div.note'); lvl: Level = 'up'; private sel: LSel = null; private craftSel = 0; private benchTab: 'make' | 'guns' | 'home' = 'make'; private gun = 0; private shopSel: string | null = null; private sellSel = -1; private arch = 0; private help = false; private noteT = 0; private filt: 'all' | 'gear' | 'mat' = 'all'; private wipeAsk = false;
+  el = h('div.base'); private page = h('div.page'); private shaft = h('nav.shaft'); private cage = h('i.cage'); private note = h('div.note'); lvl: Level = 'up'; private sel: LSel = null; private craftSel = 0; private benchTab: 'make' | 'guns' | 'home' = 'make'; private gun = 0; private shopSel: string | null = null; private sellSel = -1; private arch = 0; private help: 'm' | 'l' | 'h' = 'm'; private noteT = 0; private filt: 'all' | 'gear' | 'mat' = 'all'; private wipeAsk = false;
   constructor(private s: Save, private go: (map: MapId, cond: CondId, loan: boolean) => void, private onSet: () => void) { this.build(); }
   private save() { store(this.s); }
   say(t: string, bad = false) { this.note.textContent = t; this.note.className = 'note on' + (bad ? ' bad' : ''); clearTimeout(this.noteT); this.noteT = window.setTimeout(() => this.note.classList.remove('on'), 2400); }
@@ -129,10 +130,16 @@ export class Base {
   // ---- Archive ----------------------------------------------------------------
   private pArchive() {
     const s = this.s, t = MTYPES[this.arch], known = s.met.includes(t), d = MACHINES[t], H = (a: Tx, b: Tx) => h('div.hp', h('h4', tr(a)), h('p', tr(b)));
-    const T = (on: boolean, l: Tx) => h('button' + (this.help === on ? '.on' : ''), { onclick: () => { this.help = on; audio.play('ui'); this.re(); } }, tr(l));
-    this.page.append(this.head(['Archive', 'Archiv'], h('span.tabs', T(false, ['Machines', 'Maschinen']), T(true, ['Handbook', 'Handbuch']))));
-    if (this.help) this.page.append(h('div.scroll.hand',
+    const T = (on: 'm' | 'l' | 'h', l: Tx) => h('button' + (this.help === on ? '.on' : ''), { onclick: () => { this.help = on; audio.play('ui'); this.re(); } }, tr(l));
+    this.page.append(this.head(['Archive', 'Archiv'], h('span.tabs', T('m', ['Machines', 'Maschinen']), T('l', ['Letters', 'Briefe']), T('h', ['Handbook', 'Handbuch']))));
+    if (this.help === 'l') this.page.append(h('div.scroll.letters',
+      h('p.end', s.letters.length === LETTERS.length ? tr(['Hedwig has pinned them up in the lamp room in the right order. Nele reads them standing up. Since then there has been a second cup on her table.', 'Hedwig hat sie in der Lampenstube in der richtigen Reihenfolge aufgehängt. Nele liest sie im Stehen. Seitdem steht auf ihrem Tisch eine zweite Tasse.']) : trf(['{0} of {1} found. They hang on posts up there. What you have read stays read, even if you do not come back.', '{0} von {1} gefunden. Sie hängen da oben an Pfosten. Was du gelesen hast, bleibt gelesen, auch wenn du nicht zurückkommst.'], s.letters.length, LETTERS.length)),
+      LETTERS.map((l) => s.letters.includes(l.id) ? h('article', h('small', tr(l.who)), h('p', tr(l.text))) : h('article.unk', h('small', trf(['Somewhere: {0}', 'Irgendwo: {0}'], tr(MAPS[l.map].name)))))));
+    else if (this.help === 'h') this.page.append(h('div.scroll.hand',
       H(['Coming home', 'Heimkommen'], ['Lifts show as triangles on the compass. Call one at its panel, survive 20 seconds of bell, get in and wait for the doors, or start it yourself. Two of them stop running before the raid ends. Hatches are silent but need a key.', 'Förderkörbe sind die Dreiecke im Kompass. Am Schaltkasten rufen, 20 Sekunden Glocke überstehen, einsteigen und auf die Türen warten oder selbst abfahren. Zwei davon fahren nicht bis zum Schluss. Luken sind leise, brauchen aber einen Schlüssel.']),
+      H(['Standing still', 'Stehen bleiben'], ['Stop for a moment when nothing is after you, and look up. You see much further that way than while walking.', 'Bleib kurz stehen, wenn nichts hinter dir her ist, und heb den Blick. So siehst du viel weiter als im Gehen.']),
+      H(['Crows', 'Krähen'], ['They sit until somebody comes. If they go up over there, somebody is over there. If they go up in front of you, that somebody is you. Sneaking past does not bother them.', 'Sie sitzen, bis jemand kommt. Fliegen sie da drüben auf, ist da drüben jemand. Fliegen sie vor dir auf, bist du dieser Jemand. Schleichen stört sie nicht.']),
+      H(['When the place wakes up', 'Wenn der Ort aufwacht'], ['Once per raid something big happens: the excavator runs and swallows every sound, the sea comes back over the mud, or the estate gets its power back. You get a few seconds of warning.', 'Einmal pro Einsatz passiert etwas Großes: Der Bagger läuft und schluckt jedes Geräusch, das Meer kommt zurück aufs Watt, oder die Siedlung hat wieder Strom. Ein paar Sekunden vorher merkst du es.']),
       H(['What you lose', 'Was du verlierst'], ['Die up there and everything on you stays there, except what is in your inside pocket. Hedwig always lends you a poor kit.', 'Wer oben stirbt, lässt alles dort, bis auf den Inhalt der Innentasche. Eine schlechte Ausrüstung leiht dir Hedwig immer.']),
       H(['Being seen', 'Gesehen werden'], ['Crouch, stay in shadow, use bushes. Lamps, running and shooting give you away. The arc around you fills as someone gets suspicious: white, amber, red.', 'Duck dich, bleib im Schatten, nutze Büsche. Lampe, Rennen und Schüsse verraten dich. Der Bogen um dich füllt sich, wenn jemand Verdacht schöpft: weiß, gelb, rot.']),
       H(['Being heard', 'Gehört werden'], ['Everything makes noise with a real range. Sneaking carries 4 metres, running over 20, a Longwood more than 60. The compass swells where you hear something.', 'Jedes Geräusch hat eine echte Reichweite. Schleichen trägt wenige Meter, Rennen über 20, ein Langholz mehr als 60. Der Kompass schwillt an, wo du etwas hörst.']),

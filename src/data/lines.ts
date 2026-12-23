@@ -20,11 +20,13 @@ export const LINES = {
   danke: [['Thanks. I owe you.', 'Danke. Du hast was gut.'], ['You didn’t have to do that.', 'Das hättest du nicht tun müssen.']],
   lift: [['Lift is coming. Watch the edges.', 'Der Korb kommt. Ränder im Blick behalten.'], ['Room for one more.', 'Einer passt noch rein.']],
   getoetet: [['Quiet now.', 'Ruhe jetzt.'], ['One less.', 'Einer weniger.']],
+  schicht: [['The shift is over. You can go home.', 'Feierabend.']],
 } satisfies Record<string, Tx[]>;
 export type LineKey = keyof typeof LINES;
 
-export const EMOTES: { id: 'frieden' | 'komm' | 'danke' | 'weg'; label: Tx }[] = [
+export const EMOTES: { id: 'frieden' | 'komm' | 'danke' | 'weg' | 'schicht'; label: Tx }[] = [
   { id: 'frieden', label: ['Don’t shoot!', 'Nicht schießen!'] }, { id: 'komm', label: ['Come with me', 'Komm mit'] },
   { id: 'danke', label: ['Thanks', 'Danke'] }, { id: 'weg', label: ['Stay back!', 'Bleib weg!'] },
+  { id: 'schicht', label: ['The shift is over', 'Feierabend'] },
 ];
 export const NAMES = ['Mareike', 'Jupp', 'Ilse', 'Kowalski', 'Öztürk', 'Benno', 'Wanda', 'Teichmann', 'Renate', 'Yusuf', 'Piet', 'Grabowski', 'Lotte', 'Hakan', 'Fiete', 'Sabine', 'Krause', 'Dragan', 'Edda', 'Uwe', 'Nadja', 'Malte', 'Rosi', 'Zielinski'];

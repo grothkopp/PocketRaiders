@@ -17,7 +17,7 @@ import { itemIcon } from './icon';
 
 const INK = '#ece6d6', RED = '#d4452a', AMB = '#e0a63c', GRN = '#8fc7a0';
 export const MEDS = ['verband', 'kasten', 'spritze', 'zellpack'], NADES = ['splitter', 'blitz', 'rauch', 'koeder', 'mine'];
-const PROMPT: Record<string, Tx> = { loot: ['Search', 'Durchsuchen'], call: ['Call the lift', 'Förderkorb rufen'], go: ['Go down', 'Abfahren'], hatch: ['Open hatch', 'Luke öffnen'], hack: ['Switch off', 'Abschalten'], revive: ['Help up', 'Aufhelfen'] };
+const PROMPT: Record<string, Tx> = { loot: ['Search', 'Durchsuchen'], call: ['Call the lift', 'Förderkorb rufen'], go: ['Go down', 'Abfahren'], hatch: ['Open hatch', 'Luke öffnen'], hack: ['Switch off', 'Abschalten'], revive: ['Help up', 'Aufhelfen'], letter: ['Read', 'Lesen'] };
 const BOX: Record<string, Tx> = { kiste: ['Crate', 'Kiste'], spind: ['Locker', 'Spind'], schrank: ['Cupboard', 'Schrank'], medi: ['Medicine cabinet', 'Medizinschrank'], waffen: ['Weapon case', 'Waffenkiste'], koffer: ['Suitcase', 'Koffer'], auto: ['Boot', 'Kofferraum'], technik: ['Tech cabinet', 'Technikschrank'], rucksack: ['Backpack', 'Rucksack'], wrack: ['Wreck', 'Wrack'] };
 export const boxName = (t: string) => tr(BOX[t]);
 const mmss = (s: number) => `${Math.floor(Math.max(0, s) / 60)}:${String(Math.floor(Math.max(0, s) % 60)).padStart(2, '0')}`;
@@ -34,7 +34,7 @@ export class Hud {
     this.cv = h('canvas.hudcv') as HTMLCanvasElement; this.g = this.cv.getContext('2d')!; this.cmp = h('canvas.compass') as HTMLCanvasElement; this.cg = this.cmp.getContext('2d')!;
     this.clock = h('div.clock'); this.toastEl = h('div.toasts'); this.hintEl = h('div.hint'); this.hpN = h('b'); this.bird = h('div.bird', svg(IC.bird));
     this.vit = h('div.vit', this.bird, h('div.vbars', (this.bars = [h('i.sh'), h('i.hp'), h('i.st')]).map((q, i) => h('div.vb.v' + i, i === 1 ? h('i.gh') : null, q))), this.hpN);
-    this.wpn = h('button.wpn', { 'aria-label': 'swap weapon' }); this.emo = h('div.emo', EMOTES.map((e) => h('button', { onpointerdown: (v: Event) => { v.stopPropagation(); v.preventDefault(); acts.emote(e.id); this.emo.classList.remove('open'); } }, tr(e.label)))); this.nadeMenu = h('div.nades');
+    this.wpn = h('button.wpn', { 'aria-label': 'swap weapon' }); this.emo = h('div.emo', EMOTES.map((e) => h('button' + (e.id === 'schicht' ? '.last' : ''), { onpointerdown: (v: Event) => { v.stopPropagation(); v.preventDefault(); acts.emote(e.id); this.emo.classList.remove('open'); } }, tr(e.label)))); this.nadeMenu = h('div.nades');
     const ia = btn('interact', IC.hand); ia.append(h('span'));
     const heal = btn('heal', IC.heal), thr = btn('throw', IC.bang); for (const q of [heal, thr]) q.append(h('span'));
     this.el = h('div.hud', this.cv, h('div.top', this.cmp, this.clock), this.toastEl, this.hintEl, this.vit, this.wpn, ia, heal, thr, btn('roll', IC.roll), btn('crouch', IC.crouch), btn('reload', IC.reload), btn('bagb', IC.bag, 'sm'), btn('talk', IC.talk, 'sm'), btn('lamp', IC.lamp, 'sm'), btn('pause', IC.pause, 'sm'), this.emo, this.nadeMenu);
@@ -50,6 +50,9 @@ export class Hud {
   size() { this.pr = Math.min(2, devicePixelRatio || 1); const { w, h: H } = screenState; this.cv.width = w * this.pr; this.cv.height = H * this.pr; const u = unit(); this.cmp.width = Math.min(430 * u, w * 0.48) * this.pr; this.cmp.height = 48 * u * this.pr; this.cmp.style.width = this.cmp.width / this.pr + 'px'; this.cmp.style.height = this.cmp.height / this.pr + 'px'; }
   toast(text: string, cls = '') { const e = h('div' + (cls ? '.' + cls : ''), text); this.toastEl.append(e); this.toasts.push({ el: e, t: 0 }); if (this.toasts.length > 3) this.toasts.shift()!.el.remove(); }
   hint(text: string, sec = 7) { this.hintEl.textContent = text; this.hintEl.classList.add('on'); this.hintT = sec; }
+  /** A found letter: stays long enough to read, a tap puts it away. */
+  letter(who: string, text: string, count: string) { this.sheet?.remove(); const e = h('div.brief', h('small', who, h('b', count)), h('p', text)); e.addEventListener('pointerdown', (v) => { v.stopPropagation(); v.preventDefault(); e.remove(); this.sheet = null; }); this.el.append(e); this.sheet = e; this.sheetT = Math.max(9, text.length / 13); }
+  private sheet: HTMLElement | null = null; private sheetT = 0;
   get hinting() { return this.hintT > 0; }
   private set(k: string, v: string, f: (v: string) => void) { if (this.key[k] !== v) { this.key[k] = v; f(v); } }
 
@@ -77,7 +80,7 @@ export class Hud {
     this.b.lamp.classList.toggle('act', p.light);
     // context button
     const pr = p.act || p.openBox ? null : R.prompt(p), pk = pr ? pr.kind + (pr.blocked ?? '') + (pr.kind === 'loot' ? pr.ref.type : '') : ''; this.set('prompt', pk, () => { const e = this.b.interact; e.classList.toggle('gone', !pr); e.classList.toggle('no', !!pr?.blocked); if (pr) (e.lastChild as HTMLElement).textContent = pr.blocked ? tr(['Needs a hatch key', 'Notschlüssel fehlt']) : pr.kind === 'loot' ? boxName(pr.ref.type) : tr(PROMPT[pr.kind]); });
-    const near = R.raiders.some((r) => r !== p && !r.dead && !r.gone && this.V.visible(r.id) && Math.hypot(r.x - p.x, r.z - p.z) < 17); this.b.talk.classList.toggle('gone', !near); if (!near) this.emo.classList.remove('open');
+    const near = R.raiders.some((r) => r !== p && !r.dead && !r.gone && this.V.visible(r.id) && Math.hypot(r.x - p.x, r.z - p.z) < 17); const big = !!R.o.knows && R.machines.some((m) => m.type === 'ober' && !m.dead && Math.hypot(m.x - p.x, m.z - p.z) < 46); this.set('big', String(big), (v) => this.emo.classList.toggle('knows', v === 'true')); if (this.sheet) { this.sheetT -= dt; if (this.sheetT < 0) { this.sheet.remove(); this.sheet = null; } } this.b.talk.classList.toggle('gone', !near && !big); if (!near && !big) this.emo.classList.remove('open');
     // clock
     const left = R.duration - R.time, called = R.exits.find((e) => (e.state === 'called' || e.state === 'open') && Math.hypot(e.spot.x - p.x, e.spot.z - p.z) < 60); this.set('clock', called ? (called.state === 'called' ? 'c' + Math.ceil(Raid.CALL - called.t) : 'o' + Math.ceil(Raid.OPEN - called.t)) : mmss(left), (v) => { this.clock.textContent = called ? (called.state === 'called' ? trf(['Lift in {0} s', 'Korb in {0} s'], v.slice(1)) : trf(['Lift leaves in {0} s', 'Korb fährt in {0} s'], v.slice(1))) : v; }); this.clock.className = 'clock' + (called ? ' lift' : left < 120 ? ' late' : '');
     if (this.hintT > 0) { this.hintT -= dt; if (this.hintT <= 0) this.hintEl.classList.remove('on'); }

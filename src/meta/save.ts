@@ -2,6 +2,7 @@ import { Rng, clamp } from '../core/math';
 import type { Lang } from '../core/i18n';
 import { ITEMS, MAX_MODS, item, stackValue, type Stack } from '../data/items';
 import { loanerKit } from '../data/kits';
+import { LETTERS } from '../data/letters';
 import type { MType } from '../data/machines';
 import { RECIPES, STASH_SLOTS, UPGRADES, WEAPON_UP, type Recipe, type UpId } from '../data/recipes';
 import { clone, count, empty, items, mk, put, resize, take, type Slots } from '../sim/inv';
@@ -12,7 +13,7 @@ import { QUESTS, type Quest } from './quests';
 
 export interface Settings { lang: Lang; quality: 0 | 1 | 2 | -1; master: number; music: number; sfx: number; haptics: boolean; left: boolean; hints: boolean }
 export interface Save {
-  v: 1; marks: number; stash: Slots; kit: Kit; up: Record<UpId, number>; rep: number; raids: number; exits: number; streak: number; kills: Partial<Record<MType | 'raider', number>>; met: MType[];
+  v: 1; marks: number; stash: Slots; kit: Kit; up: Record<UpId, number>; rep: number; raids: number; exits: number; streak: number; kills: Partial<Record<MType | 'raider', number>>; met: MType[]; /** letters found so far */ letters: string[];
   quests: Record<string, { n: number; done?: boolean; got?: boolean }>; seen: Record<string, boolean>; best: number; set: Settings; map: MapId; cond: CondId; inRaid: { kit: Kit } | null; shop: { day: number; sold: Record<string, number> };
 }
 export interface Report {
@@ -20,7 +21,7 @@ export interface Report {
 }
 const KEY = 'pocketraiders.v1';
 export function fresh(lang: Lang = 'en'): Save {
-  const s: Save = { v: 1, marks: 300, stash: empty(STASH_SLOTS[0]), kit: emptyKit(), up: { werkbank: 1, spind: 1, tasche: 1, kanari: 1 }, rep: 0, raids: 0, exits: 0, streak: 0, kills: {}, met: [], quests: {}, seen: {}, best: 0, set: { lang, quality: -1, master: 0.9, music: 0.7, sfx: 1, haptics: true, left: false, hints: true }, map: 'restloch', cond: 'klar', inRaid: null, shop: { day: 0, sold: {} } };
+  const s: Save = { v: 1, marks: 300, stash: empty(STASH_SLOTS[0]), kit: emptyKit(), up: { werkbank: 1, spind: 1, tasche: 1, kanari: 1 }, rep: 0, raids: 0, exits: 0, streak: 0, kills: {}, met: [], letters: [], quests: {}, seen: {}, best: 0, set: { lang, quality: -1, master: 0.9, music: 0.7, sfx: 1, haptics: true, left: false, hints: true }, map: 'restloch', cond: 'klar', inRaid: null, shop: { day: 0, sold: {} } };
   s.kit.weapons = [mk('ratsche'), null]; s.kit.shield = mk('schild1'); s.kit.pack = mk('sack1'); fitBag(s.kit); put(s.kit.bag, mk('m_leicht', 60)); put(s.kit.bag, mk('m_leicht', 40)); put(s.kit.bag, mk('verband', 3)); put(s.kit.bag, mk('zellpack', 2)); put(s.kit.bag, mk('koeder', 1));
   for (const [id, n] of [['spatz', 1], ['m_leicht', 60], ['verband', 4], ['rauch', 1], ['schrott', 12], ['stoff', 8], ['chemie', 5], ['draht', 5], ['blech', 2]] as const) put(s.stash, mk(id, n));
   return s;
@@ -31,7 +32,7 @@ function cleanKit(k: any, pocket: number): Kit { const o = emptyKit(); if (k) { 
 /** Reads a save defensively: anything unknown falls back to the default instead of breaking the game. */
 export function parse(raw: string | null): Save | null {
   if (!raw) return null;
-  try { const d = JSON.parse(raw); if (!d || d.v !== 1) return null; const f = fresh(), up = { ...f.up }; for (const k of Object.keys(up) as UpId[]) up[k] = clamp(Math.floor(d.up?.[k] ?? 1), 1, UPGRADES[k].max); const s: Save = { ...f, ...d, up, set: { ...f.set, ...d.set }, stash: cleanSlots(d.stash, STASH_SLOTS[up.spind - 1]), kit: cleanKit(d.kit, up.tasche), inRaid: null, quests: d.quests ?? {}, seen: d.seen ?? {}, kills: d.kills ?? {}, met: d.met ?? [], shop: d.shop ?? f.shop }; if (!(s.marks >= 0)) s.marks = 0;
+  try { const d = JSON.parse(raw); if (!d || d.v !== 1) return null; const f = fresh(), up = { ...f.up }; for (const k of Object.keys(up) as UpId[]) up[k] = clamp(Math.floor(d.up?.[k] ?? 1), 1, UPGRADES[k].max); const s: Save = { ...f, ...d, up, set: { ...f.set, ...d.set }, stash: cleanSlots(d.stash, STASH_SLOTS[up.spind - 1]), kit: cleanKit(d.kit, up.tasche), inRaid: null, quests: d.quests ?? {}, seen: d.seen ?? {}, kills: d.kills ?? {}, met: d.met ?? [], letters: Array.isArray(d.letters) ? d.letters.filter((q: unknown) => LETTERS.some((l) => l.id === q)) : [], shop: d.shop ?? f.shop }; if (!(s.marks >= 0)) s.marks = 0;
     // the phone rang, the tab was closed: whoever did not finish gets the gear back
     if (d.inRaid?.kit) s.kit = cleanKit(d.inRaid.kit, up.tasche); return s; } catch { return null; }
 }
@@ -82,6 +83,9 @@ export function depart(s: Save, loan: boolean): Kit {
   const k = loanerKit(new Rng(s.raids + 3)); k.pocket = s.kit.pocket.map((q) => q && clone(q)); return k;
 }
 export interface Trail { visited: Set<string>; shots: number; carried: number }
+/** Two letters per raid at most, so that the story takes a while. */
+export const lettersFor = (s: Save, map: MapId, r: Rng) => r.shuffle(LETTERS.filter((l) => l.map === map && !s.letters.includes(l.id)).map((l) => l.id)).slice(0, 2);
+export const knowsAll = (s: Save) => LETTERS.every((l) => s.letters.includes(l.id));
 export function settle(s: Save, R: Raid, loan: boolean, trail: Trail): Report {
   const p = R.player, e = R.end!, k = p.kit, safe = e.how === 'lift' || e.how === 'hatch', before = s.inRaid?.kit ?? s.kit;
   s.inRaid = null; s.raids++; s.shop = { day: s.shop.day + 1, sold: {} }; const rp: Report = { how: e.how, by: e.by, where: e.where, time: R.time, got: [], lost: [], value: 0, kills: { ...p.kills }, rep: 0, opened: p.looted, helped: p.helped, quests: [], overflow: [], shots: trail.shots };
