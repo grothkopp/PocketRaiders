@@ -22,7 +22,7 @@ import { Input } from './input';
 
 export interface Outcome { R: Raid; loan: boolean; trail: Trail }
 /** Whether the first raids still go easy on the player. */
-export const easy = (s: Save) => s.raids < 2 && s.exits < 2;
+export const easy = (s: Save) => s.raids < 4 && s.exits < 2;
 
 /** One raid from the first frame of loading to the last fade. */
 export class RaidGame {
@@ -87,7 +87,7 @@ export class RaidGame {
     if (K('KeyF')) this.light = !this.light; if (this.light !== this.lightSent || p.light !== this.light) { c.light = this.light; this.lightSent = this.light; }
     if (K('KeyI') || K('Tab')) this.bag.show(); if (K('KeyM')) this.toggleMap(); if (K('Escape')) { if (this.bag.open) this.bag.hide(); else if (this.mapOn) this.toggleMap(); else this.pause(); }
     if (K('KeyT')) this.pend.emote = 'frieden'; if (K('KeyZ') || K('KeyY')) this.pend.emote = 'komm'; if (K('KeyX')) { const l = NADES.filter((q) => count(p.kit.bag, q) + count(p.kit.pocket, q)); if (l.length) this.hud.nade = l[(l.indexOf(this.hud.nade) + 1) % l.length]; }
-    if (K('KeyG') && this.hud.nade) { const s = { x: 0, y: 0, z: 0 }; this.S.project(p.x, p.y + 1, p.z, s); const t = I.mouse.seen ? throwTarget(p, (I.mouse.x - s.x) * 0.45, ((I.mouse.y - s.y) / 0.77) * 0.45) : null; if (t) c.throwAt = { id: this.hud.nade, ...t }; else this.throwTap(); }
+    if (K('KeyG') && this.hud.nade) { const s = { x: 0, y: 0, z: 0 }; this.S.project(p.x, p.y + 1, p.z, s); const t = I.mouse.seen ? throwTarget(p, (I.mouse.x - s.x) * 0.45, ((I.mouse.y - s.y) / 0.72) * 0.45) : null; if (t) c.throwAt = { id: this.hud.nade, ...t }; else this.throwTap(); }
     if (this.hud.pickNade && this.hud.throwAim) { const t = throwTarget(p, this.hud.throwAim.dx, this.hud.throwAim.dy); if (Math.hypot(this.hud.throwAim.dx, this.hud.throwAim.dy) > 14) c.throwAt = { id: this.hud.pickNade, ...t }; this.hud.pickNade = null; this.hud.throwAim = null; }
     return c;
   }

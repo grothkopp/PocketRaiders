@@ -4,18 +4,19 @@ import type { Atmos } from './atmos';
 import { MAX_L, U, initShared, visTex } from './mat';
 
 export interface Light { x: number; y: number; z: number; r: number; c: [number, number, number]; dir?: [number, number, number]; cos?: number; /** blocked by walls as seen from the player */ occ?: boolean; pr?: number }
+const FOV = 46;
 const QUAD = 'varying vec2 v; void main() { v = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
 /** Owns the WebGL renderer, the camera and the final picture. */
 export class Stage {
-  r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(41, 2, 0.5, 260);
+  r: THREE.WebGLRenderer; scene = new THREE.Scene(); cam = new THREE.PerspectiveCamera(FOV, 2, 0.5, 260);
   sun = new THREE.DirectionalLight(0xffffff, 1); hemi = new THREE.HemisphereLight(0xffffff, 0x222222, 1); sky: THREE.Mesh; private skyM: THREE.ShaderMaterial;
   private rt!: THREE.WebGLRenderTarget; private b1!: THREE.WebGLRenderTarget; private b2!: THREE.WebGLRenderTarget;
   private fs = new THREE.Scene(); private fsCam = new THREE.OrthographicCamera(); private tri: THREE.Mesh; private mFinal: THREE.ShaderMaterial; private mBright: THREE.ShaderMaterial; private mBlur: THREE.ShaderMaterial;
   w = 1; h = 1; scale = 1; quality = 1; private sunDir = new THREE.Vector3(1, 1, 1);
   private lights: Light[] = [];
   /** moves the picture sideways (CSS pixels) while a panel covers part of the screen */ shift = 0; private shiftNow = 0;
-  focus = new THREE.Vector3(); look = new THREE.Vector3(); dist = 19; pitch = 0.87; shake = 0; private seed = 0; cine: { pos: THREE.Vector3; at: THREE.Vector3; k: number; fov: number } | null = null;
+  focus = new THREE.Vector3(); look = new THREE.Vector3(); dist = 19; pitch = 0.8; shake = 0; private seed = 0; cine: { pos: THREE.Vector3; at: THREE.Vector3; k: number; fov: number } | null = null;
   private frameMs = 16; private slowT = 0; auto = true; bloom = true;
 
   constructor(public canvas: HTMLCanvasElement) {
@@ -82,7 +83,7 @@ export class Stage {
     const s = Math.min(1, this.shake), sx = Math.sin(this.seed * 1.7) * s * 0.42, sy = Math.sin(this.seed * 2.3 + 1) * s * 0.42;
     this.tmp.set(this.look.x, this.look.y + Math.sin(this.pitch) * this.dist, this.look.z + Math.cos(this.pitch) * this.dist);
     this.tmp2.copy(this.look);
-    let fov = 41;
+    let fov = FOV;
     if (this.cine) { const k = this.cine.k; this.tmp.lerp(this.cine.pos, k); this.tmp2.lerp(this.cine.at, k); fov = fov + (this.cine.fov - fov) * k; }
     c.position.copy(this.tmp).add(this.tmp.set(sx, sy, 0)); c.up.set(0, 1, 0); c.lookAt(this.tmp2.add(this.tmp.set(sx * 0.6, sy * 0.6, 0)));
     if (Math.abs(c.fov - fov) > 0.01) { c.fov = fov; c.updateProjectionMatrix(); }
@@ -103,7 +104,7 @@ export class Stage {
     const px = Math.round(this.look.x / tx) * tx, pz = Math.round((this.look.z - 3) / tx) * tx;
     this.sun.target.position.set(px, playerY, pz); this.sun.position.set(px, playerY, pz).addScaledVector(this.sunDir, 85); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     visTex.needsUpdate = true;
-    R.info.reset();
+    R.info.reset(); if (this.quality === 0 && !this.cine && (this.odd = !this.odd) && this.sun.shadow.map) R.shadowMap.autoUpdate = false; // low quality: shadows every other frame
     R.setRenderTarget(this.rt); R.render(this.scene, this.cam);
     const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.tri.material = m; R.setRenderTarget(to); R.render(this.fs, this.fsCam); };
     R.shadowMap.autoUpdate = false;
@@ -115,14 +116,20 @@ export class Stage {
     R.shadowMap.autoUpdate = true;
     this.adapt(dt);
   }
+  private odd = false; private capped = false; private drops = 0; private dropMs = 0;
   /** Lowers the resolution when frames take too long, raises it again carefully. */
   private adapt(dt: number) {
     if (!this.auto || dt <= 0 || dt > 0.25) return;
     this.frameMs = damp(this.frameMs, dt * 1000, 1.5, dt); this.slowT += dt;
     if (this.slowT < 2.5) return;
+    // Phones in power saving mode run at a fixed 30 frames. Fewer pixels do not help there, so give them back.
+    if (this.capped) { if (this.frameMs < 36.5) { this.slowT = 0; return; } this.capped = false; this.drops = 0; }
+    if (this.drops === 0) this.dropMs = this.frameMs;
+    if (this.drops >= 3 && this.frameMs > 31 && this.frameMs < 35.5 && Math.abs(this.frameMs - this.dropMs) < 1.5) { this.capped = true; this.scale = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68; this.resize(this.w, this.h, true); this.slowT = 0; return; }
+    if (this.frameMs > 27 && this.scale <= 0.46 && this.quality > 0) { this.setQuality(0); this.slowT = 0; return; }
     const base = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68;
     let s = this.scale;
-    if (this.frameMs > 21.5) s = Math.max(0.45, s * 0.86); else if (this.frameMs < 17.4 && s < base) s = Math.min(base, s * 1.05);
+    if (this.frameMs > 21.5) { s = Math.max(0.45, s * 0.86); this.drops++; } else if (this.frameMs < 17.4 && s < base) s = Math.min(base, s * 1.05);
     if (Math.abs(s - this.scale) > 0.012) { this.scale = clamp(s, 0.45, 1); this.resize(this.w, this.h, true); this.slowT = s < base ? 0 : 1; } else this.slowT = 1.5;
   }
   get ms() { return this.frameMs; }

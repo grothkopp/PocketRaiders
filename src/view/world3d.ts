@@ -57,6 +57,7 @@ vec2 p = vW.xz, p2 = turn(0.7) * p, p3 = turn(2.1) * p;
 vec4 a1 = texture2D(uNoise, p * 0.011), a2 = texture2D(uNoise, p2 * 0.047 + 0.2), a3 = texture2D(uNoise, p3 * 0.17), a4 = texture2D(uNoise, p2 * 0.71);
 // loose stones and clods catch the light, which is what makes soil read as soil
 vec2 sd = uSunD.xz * 0.035; vec4 g1 = texture2D(uGrit, p3 * 0.21), g1b = texture2D(uGrit, p3 * 0.21 + turn(2.1) * sd * 0.21), g2 = texture2D(uGrit, p2 * 0.075 + 0.4), g2b = texture2D(uGrit, (p2 + turn(0.7) * sd * 2.5) * 0.075 + 0.4);
+float pm = mix(0.1, 1.0, smoothstep(0.44, 0.66, texture2D(uNoise, p3 * 0.033 + 0.6).r * 0.75 + a3.r * 0.27)); g1.r *= pm; g1b.r *= pm; // stones lie in patches
 float steep = smoothstep(0.86, 0.66, wn.y);
 float gr = smoothstep(0.42, 0.6, a1.r * 0.55 + a2.r * 0.5) * (1.0 - steep);
 float as = smoothstep(0.38, 0.6, sp.r + (a3.r - 0.5) * 0.55 + (a4.r - 0.5) * 0.25);

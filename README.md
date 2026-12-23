@@ -22,6 +22,7 @@ Play: https://grothkopp.github.io/PocketRaiders/ (hold the phone sideways; on an
 npm install
 npm run dev      # http://localhost:5173
 npm test         # simulation, maps, save game
+node tools/smoke.cjs [portrait|small|desk]   # plays a short raid with real touches, needs Playwright and npm run dev
 npm run build    # type check, then dist/
 ```
 

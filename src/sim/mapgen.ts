@@ -31,13 +31,13 @@ const boxed = (hx: number, hz: number, h: number, surf: Surf, mask = ALL): PDef[
   w.addBox(p.x, p.z, hx * p.s, hz * p.s, p.rot, p.y - 1, p.y + h * p.s, mask, surf);
 const round = (r: number, h: number, surf: Surf, mask = ALL): PDef['col'] => (w, p) =>
   w.addCircle(p.x, p.z, r * p.s, p.y - 1, p.y + h * p.s, mask, surf);
-/** Kasten relativ zum Bauteil */
+/** Box relative to the part */
 const part = (w: World, p: Prop, lx: number, lz: number, hx: number, hz: number, y0: number, y1: number, rot = 0, mask = ALL, surf: Surf = 'metall') => {
   const c = Math.cos(p.rot), s = Math.sin(p.rot);
   w.addBox(p.x + (lx * c + lz * s) * p.s, p.z + (-lx * s + lz * c) * p.s, hx * p.s, hz * p.s, p.rot + rot, p.y + y0 * p.s, p.y + y1 * p.s, mask, surf);
 };
 
-/** Kulissenteile mit Platzbedarf und Kollision. Das Aussehen steht in view/props.ts. */
+/** Scenery with footprint and collision. The looks are in view/props.ts. */
 export const PROPS: Record<string, PDef> = {
   auto: { r: 2.4, col: (w, p) => { part(w, p, 0, 0, 0.95, 2.1, -1, 0.95); part(w, p, 0, -0.2, 0.85, 1.1, 0.9, 1.45); } },
   transporter: { r: 3, col: boxed(1.1, 2.7, 2.3, 'metall') },
@@ -79,7 +79,7 @@ export const PROPS: Record<string, PDef> = {
   feuerstelle: { r: 0.8 },
   bank: { r: 1, col: boxed(0.9, 0.3, 0.8, 'holz', MOVE | SHOT) },
   haltestelle: { r: 2, col: (w, p) => { part(w, p, 0, -0.7, 1.7, 0.06, -1, 2.3, 0, MOVE | SHOT); part(w, p, -1.7, 0, 0.06, 0.7, -1, 2.3, 0, MOVE | SHOT); } },
-  // a = Länge des Bandes, b = Höhe
+  // a = length of the belt, b = height
   band: { r: 2, col: (w, p) => { const n = Math.max(1, Math.round(p.a / 9)); for (let i = 0; i <= n; i++) { const lz = -p.a / 2 + (p.a * i) / n; part(w, p, -1.2, lz, 0.18, 0.3, -9, p.b); part(w, p, 1.2, lz, 0.18, 0.3, -9, p.b); } } },
   portalkran: { r: 9, col: (w, p) => { for (const a of [-7, 7]) for (const b of [-5, 5]) part(w, p, a, b, 0.7, 1.1, -5, 20); } },
   bagger: {
@@ -90,7 +90,7 @@ export const PROPS: Record<string, PDef> = {
   },
   frachter: {
     r: 12, col: (w, p) => {
-      // Rumpf mit zwei Rissen, durch die man in den Laderaum kommt
+      // hull with two cracks that lead into the hold
       for (const sx of [-1, 1]) {
         part(w, p, sx * 6.6, -24, 0.35, 8, -2, 8); part(w, p, sx * 6.6, sx > 0 ? -2.5 : 2.5, 0.35, 10, -2, 8);
         part(w, p, sx * 6.6, 21, 0.35, sx > 0 ? 9 : 5, -2, 8);
@@ -119,7 +119,7 @@ export const PROPS: Record<string, PDef> = {
       }
     },
   },
-  // Einrichtung
+  // furniture
   regal: { r: 1, col: boxed(1, 0.3, 1.9, 'metall') },
   tisch: { r: 0.9, col: boxed(0.8, 0.45, 0.78, 'holz', MOVE | SHOT) },
   bett: { r: 1.1, col: boxed(0.55, 1, 0.6, 'holz', MOVE | SHOT) },
@@ -175,7 +175,7 @@ function makeWalls(b: Bld, rng: Rng, doorN: number, parts: number) {
       } else seg(a, e, 0, H, 'wand');
     }
   });
-  // Innenwände quer zur langen Achse
+  // inner walls across the long axis
   const long = b.w >= b.d;
   const L = long ? b.w : b.d, D = long ? b.d : b.w;
   for (let p = 1; p <= parts; p++) {
@@ -268,7 +268,7 @@ class MapB {
     const b: Bld = { x: o.x, z: o.z, y: 0, rot, w: o.w, d: o.d, floors: o.floors ?? 1, style: o.style, ruin: o.ruin ?? 0.4, seed: rng.int(1, 1e9), walls: [], h: o.style === 'halle' ? 5 : o.style === 'kirche' ? 5.5 : 3.1, doors: [], name: o.name };
     makeWalls(b, rng, o.doors ?? 2, o.parts ?? (Math.max(o.w, o.d) > 11 ? 1 : 0));
     this.blds.push(b);
-    // Einrichtung an die Wände stellen
+    // put furniture along the walls
     const types = o.types ?? ['kiste', 'schrank', 'koffer', 'spind', 'medi'];
     const spots: { x: number; z: number; r: number }[] = [];
     const place = (r: number, f: (x: number, z: number, rot: number) => void, dep: number) => {
@@ -322,14 +322,14 @@ class MapB {
     for (const e of this.exits) {
       e.y = w.h(e.x, e.z);
       if (!e.hatch) {
-        // Förderkorb: drei Seiten Gitter, vorn offen
+        // lift cage: bars on three sides, open at the front
         const q = (lx: number, lz: number, hx: number, hz: number) => { const p = toWorld(e, lx, lz); w.addBox(p.x, p.z, hx, hz, e.rot, e.y - 1, e.y + 2.6, MOVE | SHOT, 'metall'); };
         q(-2.1, 0, 0.1, 2); q(2.1, 0, 0.1, 2); q(0, -2, 2.1, 0.1);
         q(3.2, 2.6, 0.3, 0.25);
       }
     }
     w.bakeNav();
-    // Beute, an die niemand herankommt, fliegt wieder raus
+    // drop loot that nobody can reach
     const inMain = w.mainArea();
     this.loot = this.loot.filter((l) => {
       if (inMain(l.x, l.z, 1.6)) return true;
@@ -337,7 +337,7 @@ class MapB {
       if (c) w.remove(c);
       return false;
     });
-    // Startpunkte am Kartenrand
+    // starting points along the map edge
     const spawns: { x: number; z: number }[] = [];
     for (let i = 0; i < 400 && spawns.length < 18; i++) {
       const a = this.rng.range(0, TAU), m = Math.max(Math.abs(Math.sin(a)), Math.abs(Math.cos(a))), r = this.rng.range(76, 93) / m;
@@ -353,7 +353,7 @@ class MapB {
 const HOME = ['bett', 'tisch', 'sofa', 'ofen', 'regal'];
 const FULL: [number, number, number, number] = [-96, -96, 96, 96];
 
-// ===== Karte 1: Restloch =====================================================
+// ===== Map 1: The Pit (Restloch) =====================================================
 function restloch(): GameMap {
   const pit = (x: number, z: number) => {
     const dx = (x - 14) / 1.12, dz = z - 18;
@@ -373,11 +373,11 @@ function restloch(): GameMap {
   m.w.water.push({ x: 16, z: 20, r: 14, y: -10.6 });
   m.pad(16, 20, 1, 1, 0, 0.1);
 
-  // Der Bagger
+  // the excavator
   m.add('bagger', -30, -8, 1.25);
   m.poi('Bagger 293', -28, -6, 14, 3);
   m.lootAt('technik', -24.5, 0.5, 0.4, 3); m.lootAt('waffen', -34, -14, 1.2, 3); m.lootAt('technik', -37, -5, 1.25, 3); m.lootAt('kiste', -22, -14, 0.2, 2);
-  // Dorf Altenrode
+  // the village of Altenrode
   m.poi('Altenrode', -74, -76, 24, 2);
   m.building({ x: -78, z: -58, w: 11, d: 8, rot: 0.12, style: 'haus', tier: 1, loot: 3, furn: HOME });
   m.building({ x: -84, z: -76, w: 9, d: 8, rot: -0.1, style: 'haus', tier: 1, loot: 3, furn: ['bett', 'tisch', 'ofen'], floors: 2 });
@@ -387,28 +387,28 @@ function restloch(): GameMap {
   m.scatter(9, [-94, -97, -66, -83], 0.7, (x, z) => m.add('grab', x, z, r.range(-0.2, 0.2)));
   m.building({ x: -40, z: -92, w: 7, d: 6, rot: 0.3, style: 'schuppen', tier: 1, loot: 2, furn: ['regal'] });
   m.car(-68, -62, 0.1); m.car(-63, -76, 3.0, 'transporter', 2, 1); m.car(-46, -70, 1.8);
-  // Kohlebunker und Verladung im Süden
+  // coal bunker and loading in the south
   m.poi('Kohlebunker', -52, 72, 18, 3);
   m.building({ x: -52, z: 70, w: 22, d: 13, rot: 0.08, style: 'halle', tier: 3, loot: 5, furn: ['maschine', 'maschine', 'regal', 'regal'], doors: 3, floors: 2, types: ['technik', 'waffen', 'spind', 'kiste'], name: 'Kohlebunker' });
   m.add('silo', -32, 74, 0); m.add('silo', -76, 66, 0); m.add('schornstein', -72, 54, 0);
   m.add('band', -24, 48, 0.55, { a: 46, b: 6 });
   m.add('waggon', -40, 87.5, 1.52); m.add('waggon', -27, 89.5, 1.5); m.add('waggon', 60, 88, 1.66); m.add('laster', -20, 80, 2.2);
-  // Tagesanlagen im Osten
+  // pithead buildings in the east
   m.poi('Tagesanlagen', 74, -16, 20, 2);
   m.building({ x: 80, z: -30, w: 16, d: 9, rot: 0.05, style: 'beton', tier: 2, loot: 5, furn: ['regal', 'tisch', 'tisch'], floors: 2, types: ['spind', 'spind', 'medi', 'kiste'], name: 'Kaue' });
   m.building({ x: 82, z: -4, w: 9, d: 7, rot: -0.2, style: 'beton', tier: 2, loot: 3, furn: ['tisch', 'regal'], types: ['technik', 'schrank', 'waffen'], name: 'Pförtner' });
   m.building({ x: 58, z: -34, w: 9, d: 13, rot: 0.1, style: 'halle', tier: 2, loot: 3, furn: ['maschine', 'regal'], name: 'Werkstatt' });
   m.add('tank', 90, -44, 0); m.add('tank', 84, -48, 0); m.add('laster', 68, -10, 0.4); m.car(70, -22, 1.4, 'transporter', 2, 1);
-  // Kühlturm im Nordosten
+  // cooling tower in the northeast
   m.poi('Kühlturm', 66, -82, 17, 3);
   m.pad(66, -82, 16, 16, 0, 5);
   m.add('kuehlturm', 66, -82, 0.3);
   m.lootAt('waffen', 62, -84, 0.5, 3); m.lootAt('technik', 70, -78, 1.9, 3); m.lootAt('kiste', 68, -88, 2.4, 3); m.add('schutt', 64, -76, 0); m.add('rohre', 72, -86, 0.8);
-  // Sohle der Grube
+  // floor of the pit
   m.poi('Grubensohle', 16, 20, 22, 2);
   m.building({ x: 32, z: 26, w: 7, d: 6, rot: 0.9, style: 'schuppen', tier: 2, loot: 3, furn: ['regal'], name: 'Pumpenhaus', types: ['technik', 'kiste', 'spind'] });
   m.add('laster', 2, 8, 2.4); m.lootAt('auto', 6, 5, 2.4, 2); m.lootAt('waffen', 12, 38, 0.3, 3); m.lootAt('koffer', 31, 12, 1.3, 2);
-  // Terrasse
+  // terrace
   m.poi('Camp am Hang', 62, 48, 9, 1);
   m.add('zelt', 60, 50, 0.6); m.add('zelt', 65, 47, 2.2); m.add('feuerstelle', 62.5, 51.5, 0); m.lamp(62.5, 51.5, 0.5, 0xff8a3a, true, 8); m.lootAt('koffer', 58, 47, 0.2, 1); m.lootAt('medi', 66, 51, 2.2, 2);
   m.add('band', 40, -30, -0.9, { a: 34, b: 6 }); m.add('mast', -88, -10, 0.2); m.add('mast', -86, 40, 0.1); m.add('mast', 92, 64, 0.4); m.add('mast', 40, -84, 0.3);
@@ -435,7 +435,7 @@ function restloch(): GameMap {
   return m.finish('restloch');
 }
 
-// ===== Karte 2: Ebbe =========================================================
+// ===== Map 2: Ebb (Ebbe) =========================================================
 function ebbe(): GameMap {
   const m = new MapB(7102, (x, z) => {
     const w = (fbm(x * 0.06, 3, 2) - 0.5) * 5;
@@ -460,7 +460,7 @@ function ebbe(): GameMap {
 
   for (const x of [-58, 2, 60]) m.add('portalkran', x, -11, 0);
   m.poi('Kaikante', 2, -14, 12, 2);
-  // Containerfeld mit Gassen
+  // container yard with alleys
   m.poi('Containerfeld', -14, -43, 26, 2);
   for (let i = 0; i < 8; i++) for (let j = 0; j < 3; j++) {
     const x = -48 + i * 9.6 + (j % 2) * 1.6, z = -33 - j * 10.5;
@@ -472,7 +472,7 @@ function ebbe(): GameMap {
       else m.add('container', cx, z, r.range(-0.03, 0.03) + (r.chance(0.08) ? 0.4 : 0), { a: r.weighted([[0, 3], [1, 4], [2, 2]] as const), b: r.int(0, 5) });
     }
   }
-  // Lagerhallen
+  // warehouses
   m.poi('Zollhalle', 68, -44, 18, 3);
   m.building({ x: 68, z: -42, w: 26, d: 15, rot: 0, style: 'halle', tier: 3, loot: 6, furn: ['regal', 'regal', 'regal', 'maschine'], doors: 4, parts: 2, types: ['kiste', 'waffen', 'technik', 'spind'], name: 'Zollhalle' });
   m.building({ x: -82, z: -42, w: 13, d: 24, rot: 0, style: 'halle', tier: 2, loot: 5, furn: ['regal', 'regal', 'maschine'], doors: 3, name: 'Kühlhaus', types: ['kiste', 'schrank', 'medi', 'technik'] });
@@ -482,7 +482,7 @@ function ebbe(): GameMap {
   m.building({ x: 6, z: -86, w: 9, d: 7, rot: 0.1, style: 'kiosk', tier: 1, loot: 2, furn: ['regal'], name: 'Imbiss Kombüse', types: ['koffer', 'kiste'] });
   m.building({ x: 62, z: -82, w: 14, d: 9, rot: 0.05, style: 'haus', floors: 2, tier: 2, loot: 4, furn: HOME, name: 'Seemannsheim' });
   m.add('silo', 90, -78, 0); m.add('silo', 90, -88, 0); m.add('tank', 48, -90, 0); m.add('tank', -86, -76, 0); m.add('tank', -78, -82, 0);
-  // Südufer
+  // south bank
   m.poi('Leuchtfeuer', 86, 88, 12, 2);
   m.add('leuchtturm', 88, 90, 0); m.lamp(88, 90, 26, 0xffe6b0, false, 20);
   m.building({ x: 74, z: 90, w: 8, d: 7, rot: 0.2, style: 'haus', tier: 2, loot: 3, furn: ['bett', 'tisch', 'ofen'], name: 'Wärterhaus' });
@@ -515,7 +515,7 @@ function ebbe(): GameMap {
   return m.finish('ebbe');
 }
 
-// ===== Karte 3: Siedlung Nord ================================================
+// ===== Map 3: Estate 14 (Siedlung) ================================================
 function siedlung(): GameMap {
   const m = new MapB(7203, (x, z) => 7 * smooth(26, 8, Math.hypot(x - 8, (z + 74) * 0.9)) * 0.9 + (fbm(x * 0.035 + 2, z * 0.035) - 0.5) * 2.4 - 3.2 * smooth(12, 5, Math.abs(z - 62 - Math.sin(x * 0.05) * 7)));
   const r = m.rng;
@@ -528,7 +528,7 @@ function siedlung(): GameMap {
   m.poi('Lauschposten', 8, -76, 15, 3);
   m.building({ x: -10, z: -70, w: 9, d: 7, rot: 0.4, style: 'beton', tier: 3, loot: 4, furn: ['tisch', 'regal'], types: ['technik', 'waffen', 'spind'], name: 'Technikraum' });
   m.building({ x: 27, z: -76, w: 8, d: 7, rot: -0.3, style: 'beton', tier: 3, loot: 3, furn: ['bett', 'spielplatz'].slice(0, 1), types: ['technik', 'waffen'], name: 'Wachstube' });
-  // Plattenbauten
+  // tower blocks
   m.poi('Block C', -20, 14, 16, 2); m.poi('Block A', -72, -42, 16, 2); m.poi('Block F', 70, 18, 16, 2);
   const block = (x: number, z: number, w: number, d: number, f: number, name: string, ruin = 0.35) =>
     m.building({ x, z, w, d, style: 'platte', floors: f, tier: 2, loot: 6, furn: ['bett', 'sofa', 'tisch', 'ofen', 'regal', 'bett'], doors: 4, parts: 3, ruin, name });
@@ -540,16 +540,16 @@ function siedlung(): GameMap {
   m.building({ x: 27, z: -28, w: 7, d: 5.6, rot: 0, style: 'kiosk', tier: 1, loot: 2, furn: ['regal'], doors: 2, name: 'Trinkhalle', types: ['koffer', 'kiste'] });
   m.building({ x: -72, z: 84, w: 12, d: 9, rot: 0.1, style: 'beton', tier: 3, loot: 4, furn: ['bett', 'bett', 'regal'], doors: 2, name: 'Poliklinik', types: ['medi', 'medi', 'schrank', 'spind'] });
   m.poi('Poliklinik', -72, 84, 10, 3);
-  // Umspannwerk
+  // substation
   m.poi('Umspannwerk', 74, 82, 14, 3);
   for (const [x, z] of [[68, 78], [74, 78], [80, 78], [68, 88], [80, 88]] as const) m.add('trafo', x, z, 0);
   m.lootAt('technik', 74, 84, 0, 3); m.lootAt('technik', 74.5, 89, 1.5, 3); m.lootAt('waffen', 86, 84, 1.5, 3); m.lamp(74, 81, 4, 0x8fd0ff, true, 10);
   for (let i = 0; i < 6; i++) { m.add('zaun', 60, 74 + i * 3.1, Math.PI / 2); if (i !== 3) m.add('zaun', 63 + i * 3.1, 71.5, 0); }
   m.add('mast', 90, 62, 0.2); m.add('mast', 54, -90, 0.2); m.add('mast', -92, -88, 0.1);
-  // Der gefallene Obersteiger
+  // the fallen giant
   m.add('wrackriese', 14, 48, 0.5); m.poi('Der Gefallene', 14, 48, 12, 3);
   m.lootAt('technik', 8, 43, 0.5, 3); m.lootAt('wrack', 20, 44, 0, 3); m.lootAt('wrack', 8, 55, 0, 3);
-  // Straßen
+  // streets
   m.add('tram', -16, -14.5, Math.PI / 2); m.add('bus', 50, -8.6, 1.45); m.add('spielplatz', -14, 27, 0.2); m.add('bank', -19, 27, 0); m.add('haltestelle', -30, -18.4, 0); m.add('haltestelle', 58, -18.4, 0);
   m.lootAt('koffer', -16, -17.6, 1.4, 1); m.lootAt('koffer', 50, -5.8, 1.4, 1); m.lootAt('kiste', -90, 0, 0.4, 1); m.lootAt('kiste', 92, -26, 0.4, 1); m.lootAt('kiste', 22, 90, 1, 1); m.lootAt('koffer', -24, 76, 1, 1); m.lootAt('kiste', -88, -74, 1, 1); m.lootAt('medi', 0, 26, 0, 1);
   const cars: [number, number, number][] = [[-47, -30, 0.05], [-41, 4, 3.1], [-47, 20, 0.1], [39, -50, 0], [45, 8, 3.2], [39, 28, 0.1], [-70, -5.5, 1.6], [24, -10.8, 1.5], [82, -5.5, 1.65], [-24, 36, 1.5], [-47, 82, 0], [45, 66, 3.1], [-10, 31.8, 1.6]];
@@ -576,7 +576,7 @@ function siedlung(): GameMap {
 }
 
 const cache = new Map<MapId, GameMap>();
-/** Baut eine Karte. Jede Runde bekommt eine frische Kopie, weil Runden Türen, Büsche und Fässer verändern. */
+/** Builds a map. Every raid gets a fresh copy, because raids change doors, bushes and barrels. */
 export function buildMap(id: MapId): GameMap {
   cache.clear();
   return id === 'restloch' ? restloch() : id === 'ebbe' ? ebbe() : siedlung();

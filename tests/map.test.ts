@@ -1,14 +1,14 @@
 import { describe, expect, it } from 'vitest';
 import { buildMap, type MapId } from '../src/sim/mapgen';
 
-describe.each(['restloch', 'ebbe', 'siedlung'] as MapId[])('Karte %s', (id) => {
+describe.each(['restloch', 'ebbe', 'siedlung'] as MapId[])('map %s', (id) => {
   const t = performance.now(), m = buildMap(id), ms = performance.now() - t;
-  it('hat Startpunkte, Beute und Ausgänge', () => {
+  it('has starting points, loot and exits', () => {
     console.log(id, ms.toFixed(0) + 'ms', 'colliders', m.world.colliders.length, 'loot', m.loot.length, 'spawns', m.spawns.length, 'props', m.props.length, 'bushes', m.bushes.length, 'free', m.world.blocked.filter((b) => !b).length);
     expect(m.spawns.length).toBeGreaterThanOrEqual(10);
     expect(m.loot.length).toBeGreaterThan(50);
   });
-  it('verbindet jeden Start mit jedem Ausgang und jeder Kiste', () => {
+  it('connects every start with every exit and every box', () => {
     const s = m.spawns[0], w = m.world, bad: string[] = [];
     const reach = (x: number, z: number, what: string) => {
       const p = w.path(s.x, s.z, x, z), e = p?.[p.length - 1];

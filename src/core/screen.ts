@@ -25,6 +25,10 @@ export function initScreen(root: HTMLElement) {
   // no zoom, no text selection, no menus, no pull to refresh
   const stop = (e: Event) => { if (e.cancelable) e.preventDefault(); };
   for (const n of ['gesturestart', 'gesturechange', 'gestureend', 'contextmenu', 'selectstart', 'dragstart']) document.addEventListener(n, stop, { passive: false } as any);
+  // browsers disagree about scrolling inside a turned page, so there it is done by hand
+  let sc: HTMLElement | null = null, sy = 0, v = 0; const glide = () => { if (!sc || Math.abs(v) < 0.3) return; sc.scrollTop -= v; v *= 0.94; requestAnimationFrame(glide); };
+  document.addEventListener('touchstart', (e) => { const t = e.target as Element; sc = screenState.rot && t?.tagName !== 'INPUT' ? t?.closest?.<HTMLElement>('.scroll') ?? null : null; sy = toApp(e.touches[0].clientX, e.touches[0].clientY).y; v = 0; }, { passive: true });
+  document.addEventListener('touchmove', (e) => { if (!sc) return; const y = toApp(e.touches[0].clientX, e.touches[0].clientY).y; v = y - sy; sy = y; sc.scrollTop -= v; stop(e); }, { passive: false }); document.addEventListener('touchend', () => { if (sc) requestAnimationFrame(glide); }, { passive: true });
   document.addEventListener('touchmove', (e) => { if (e.touches.length > 1 || !(e.target as Element)?.closest?.('.scroll')) stop(e); }, { passive: false });
   let last = 0; document.addEventListener('touchend', (e) => { const n = performance.now(); if (n - last < 320 && !(e.target as Element)?.closest?.('button,.tap,input')) stop(e); last = n; }, { passive: false }); document.addEventListener('dblclick', stop, { passive: false });
   window.addEventListener('wheel', (e) => { if (e.ctrlKey) stop(e); }, { passive: false });

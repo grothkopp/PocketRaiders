@@ -49,7 +49,7 @@ export class Input {
     if (kx || kz) { const n = Math.hypot(kx, kz), s = K.has('AltLeft') ? 0.5 : 1; x = (kx / n) * s; z = (kz / n) * s; if (K.has('ShiftLeft') || K.has('ShiftRight')) this.sprint = true; }
     this.mx = x; this.mz = z; this.moveK = Math.hypot(x, z);
     if (R.on && R.k > 0.24) { this.aim = Math.atan2(R.dx, R.dy); R.hot = R.hot ? R.k > 0.7 : R.k > 0.84; this.fire = R.hot; } else R.hot = false;
-    const m = this.mouse; if (m.r || m.l) { this.aim = Math.atan2(m.x - px, (m.y - py) / 0.77); this.fire = m.l; }
+    const m = this.mouse; if (m.r || m.l) { this.aim = Math.atan2(m.x - px, (m.y - py) / 0.72); this.fire = m.l; }
     const tap = this.tap; this.tap = false; const once = new Set(this.once); this.once.clear(); return { tap, once };
   }
 }

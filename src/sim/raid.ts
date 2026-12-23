@@ -56,25 +56,27 @@ export class Raid {
     let k = 0;
     for (const e of m.exits) this.exits.push({ spot: e, state: 'idle', t: 0, by: 0, closeAt: e.hatch ? D * 0.98 : [D * 0.55, D * 0.75, D, D][order[k++]] });
 
-    const spawns = r.shuffle([...m.spawns]);
+    // the player starts away from the lifts, everybody else away from the player
+    const lift = (q: { x: number; z: number }) => Math.min(...m.exits.map((e) => Math.hypot(q.x - e.x, q.z - e.z)));
+    const spawns = r.shuffle([...m.spawns]), s0 = spawns.find((q) => lift(q) > 36) ?? [...spawns].sort((a, b) => lift(b) - lift(a))[0], far = (q: { x: number; z: number }) => +(Math.hypot(q.x - s0.x, q.z - s0.z) > 62); spawns.sort((a, b) => (a === s0 ? -1 : b === s0 ? 1 : far(b) - far(a)));
     const pl = (this.player = new Raider('', true));
     pl.equip(o.kit); pl.canaryLvl = o.canary;
-    this.placeRaider(pl, spawns[0]);
+    this.placeRaider(pl, s0);
     for (const s of m.machines) {
       const n = s.type === 'assel' ? r.int(2, 3) : 1;
       let p = s.p * (o.easy ? 0.75 : 1);
       if (o.cond === 'nacht') p = Math.min(1, p * 1.2);
-      if (!r.chance(p)) continue;
+      if (!r.chance(p) || Math.hypot(s.x - s0.x, s.z - s0.z) < (o.easy ? 34 : 26)) continue; // nobody drops in next to a machine
       for (let i = 0; i < n; i++) this.addMachine(s.type as MType, s.x + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.z + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.r);
     }
-    const nR = o.raiders ?? (o.easy ? 5 : 7);
+    const nR = o.raiders ?? (o.easy ? 3 : 5);
     let si = 1;
     for (let i = 0; i < nR; i++, si++) {
       if (!spawns[si]) break;
       this.addBot(spawns[si]);
       if (i === 1 && !o.easy && r.chance(0.6)) this.addDuo(spawns[si]);
     }
-    this.lateT = r.range(110, 190);
+    this.lateT = r.range(35, 70);
     this.giantAt = D * (o.cond === 'nacht' ? 0.2 : 0.42) * r.range(0.8, 1.2);
     for (const q of this.machines) partsUpdate(this, q, 0);
   }
@@ -93,7 +95,7 @@ export class Raid {
     q.equip(AI_KITS(r, temper, this.o.easy ? 0 : 1));
     q.voice = r.next();
     this.placeRaider(q, s);
-    this.brains.set(q.id, new Brain(q, temper, r));
+    this.brains.set(q.id, new Brain(q, temper, r, this.time));
     return q;
   }
   private addBot(s: { x: number; z: number }) {
@@ -176,9 +178,9 @@ export class Raid {
   private director(dt: number) {
     const D = this.duration, t = this.time;
     if (t > this.lateT) { // latecomers arrive in a running raid
-      this.lateT = t < D * 0.55 ? t + this.rng.range(110, 170) : 1e9;
+      this.lateT = t < D * 0.72 ? t + this.rng.range(35, 75) : 1e9;
       const far = this.map.spawns.filter((s) => this.raiders.every((q) => Math.hypot(q.x - s.x, q.z - s.z) > 42));
-      if (far.length && this.brains.size < 9 && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
+      if (far.length && this.raiders.filter((q) => !q.dead && !q.gone).length < (this.o.easy ? 5 : 7) && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
     }
     if (t > this.waveT) { // reinforcements from the edge
       this.waveT = t + this.rng.range(80, 120);
@@ -239,7 +241,7 @@ export class Raid {
     q.aiming = c.aim !== null && q.rollT <= 0 && !q.downed;
     q.crouch = c.crouch && q.rollT <= 0;
     q.sprinting = c.sprint && !q.crouch && !q.aiming && mag > 0.5 && q.stam > 1 && !q.downed && !q.act;
-    if (q.act && (c.roll || c.fire || (mag > 0.35 && q.act.kind !== 'use' && q.act.kind !== 'reload'))) { this.ev('cancel', q.x, q.y, q.z, { id: q.id }); q.act = null; }
+    if (q.act && (c.roll || (c.fire && q.act.kind !== 'reload') || (mag > 0.35 && q.act.kind !== 'use' && q.act.kind !== 'reload'))) { this.ev('cancel', q.x, q.y, q.z, { id: q.id }); q.act = null; }
     if (mag > 0.3) q.openBox = null;
     // roll, which also vaults low cover
     if (c.roll && q.rollCd <= 0 && q.stam >= 22 && !q.downed) {
@@ -582,9 +584,9 @@ export class Raid {
   // ---- Damage --------------------------------------------------------------
   hurtRaider(q: Raider, dmg: number, by: number, how: string, dot = false) {
     if (q.dead || q.gone || dmg <= 0) return;
-    if (q.isPlayer && this.o.easy) dmg *= 0.7;
+    if (q.isPlayer && this.o.easy) dmg *= 0.65;
     const src = this.ent(by);
-    if (src?.kind === 'raider') src.dmgDone += dmg;
+    if (src?.kind === 'raider') { if (q.isPlayer) dmg *= 0.85; src.dmgDone += dmg; }
     if (q.downed) { q.bleed -= dmg * 0.35; q.lastHurt = this.time; if (q.bleed <= 0) this.killRaider(q, by, how); return; }
     let d = dmg;
     if (q.shield > 0 && how !== 'fire') { const a = Math.min(q.shield, d * 0.85); q.shield -= a; d -= a; if (q.shield <= 0) this.ev('shieldbreak', q.x, q.y + 1, q.z, { id: q.id }); }
