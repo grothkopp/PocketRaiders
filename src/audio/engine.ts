@@ -1,5 +1,5 @@
 import { clamp, clamp01 } from '../core/math';
-import { SR, synth, type SoundName } from './synth';
+import { ALL_SOUNDS, SR, synth, type SoundName } from './synth';
 
 export interface PlayOpt { x?: number; y?: number; z?: number; vol?: number; rate?: number; range?: number; occ?: boolean; ui?: boolean; wet?: number; delay?: number }
 interface Loop { src: AudioBufferSourceNode; g: GainNode; f: BiquadFilterNode; p: StereoPannerNode; name: SoundName; seen: number; vol: number }
@@ -25,15 +25,21 @@ class AudioEngine {
     const n = Math.floor(c.sampleRate * 1.9), ir = c.createBuffer(2, n, c.sampleRate);
     for (let ch = 0; ch < 2; ch++) { const d = ir.getChannelData(ch); let lp = 0; for (let i = 0; i < n; i++) { const t = i / c.sampleRate, k = 0.35 * Math.exp(-t * 2.6); lp += (Math.random() * 2 - 1 - lp) * clamp(k * 1.4, 0.05, 0.6); d[i] = lp * Math.exp(-t * 3.1) * (t < 0.012 ? 0 : 1); } for (const [t, a] of [[0.09, 0.5], [0.19, 0.35], [0.31, 0.25]]) { const o = Math.floor((t + ch * 0.013) * c.sampleRate); for (let i = 0; i < 90; i++) d[o + i] += (Math.random() * 2 - 1) * a * (1 - i / 90); } }
     this.rev.buffer = ir; this.applyVol(); void c.resume();
-    for (const [n2, v] of this.pendingMusic) this.setMusic(n2, v);
+    this.flush();
   }
   applyVol() { if (!this.ctx) return; this.master.gain.value = this.vol.master; this.sfx.gain.value = this.vol.sfx; this.amb.gain.value = this.vol.sfx * 0.9; this.mus.gain.value = this.vol.music; }
   suspend(on: boolean) { if (!this.ctx) return; if (on) void this.ctx.suspend(); else void this.ctx.resume(); }
   /** Muffles everything, for hits and for being down. */
   muffle(k: number) { if (this.ctx) this.duck.frequency.setTargetAtTime(20000 * Math.pow(0.03, clamp01(k)), this.ctx.currentTime, 0.08); }
-  private get(n: SoundName) { let b = this.buf.get(n); if (!b && this.ctx) { const d = synth(n); b = this.ctx.createBuffer(d.length, d[0].length, SR); d.forEach((q, i) => b!.copyToChannel(q as Float32Array<ArrayBuffer>, i)); this.buf.set(n, b); } return b; }
-  /** Renders sounds ahead of time, a few per frame. */
-  *warm(names: SoundName[]) { for (const n of names) { this.get(n); yield; } }
+  private raw = new Map<SoundName, Float32Array[]>(); private busy = 0;
+  /** Starts rendering everything in the background, the menu song first. */
+  prepare() {
+    const order = [...ALL_SOUNDS].sort((a, b) => +b.startsWith('mus_menu') - +a.startsWith('mus_menu') || +a.startsWith('mus') - +b.startsWith('mus')), k = 2, lists = Array.from({ length: k }, (_, i) => order.filter((_, j) => j % k === i));
+    for (const l of lists) try { const w = new Worker(new URL('./worker.ts', import.meta.url), { type: 'module' }); this.busy++; const end = () => { this.busy--; w.terminate(); this.flush(); }; w.onmessage = (e) => { if (e.data.done) return end(); this.raw.set(e.data.n, e.data.d); if (String(e.data.n).startsWith('mus')) this.flush(); }; w.onerror = end; w.postMessage(l); } catch { /* rendered on demand instead */ }
+  }
+  get ready() { return 1 - (this.busy ? (ALL_SOUNDS.length - this.raw.size) / ALL_SOUNDS.length : 0); }
+  private flush() { if (!this.ctx) return; const q = this.pendingMusic; this.pendingMusic = []; for (const [n, v] of q) this.setMusic(n, v); }
+  private get(n: SoundName) { let b = this.buf.get(n); if (!b && this.ctx) { let d = this.raw.get(n); if (!d) { if (this.busy) return undefined; d = synth(n); } b = this.ctx.createBuffer(d.length, d[0].length, SR); d.forEach((q, i) => b!.copyToChannel(q as Float32Array<ArrayBuffer>, i)); this.buf.set(n, b); this.raw.delete(n); } return b; }
 
   play(n: SoundName, o: PlayOpt = {}) {
     const c = this.ctx; if (!c || c.state !== 'running' || this.voices > 42) return;
@@ -65,9 +71,10 @@ class AudioEngine {
     l.seen = this.tick; const t = c.currentTime; l.g.gain.setTargetAtTime(vol, t, 0.5); l.f.frequency.setTargetAtTime(lp, t, 0.3); l.src.playbackRate.setTargetAtTime(rate, t, 0.4);
   }
   endFrame() { this.tick++; if (!this.ctx) return; for (const [id, l] of this.loops) if (this.tick - l.seen > 2) { l.g.gain.setTargetAtTime(0, this.ctx.currentTime, 0.12); const s = l.src; this.loops.delete(id); setTimeout(() => { try { s.stop(); l.p.disconnect(); } catch { /* already gone */ } }, 700); } }
+  stopLoops() { this.tick += 5; this.endFrame(); }
   setMusic(n: SoundName, vol: number, fade = 1.8) {
     if (!this.ctx) { this.pendingMusic = this.pendingMusic.filter((q) => q[0] !== n); this.pendingMusic.push([n, vol]); return; }
-    let m = this.music.get(n); if (!m) { if (vol <= 0) return; const b = this.get(n); if (!b) return; const src = this.ctx.createBufferSource(); src.buffer = b; src.loop = true; const g = this.ctx.createGain(); g.gain.value = 0; src.connect(g).connect(this.mus); src.start(); m = { g, src }; this.music.set(n, m); }
+    let m = this.music.get(n); if (!m) { if (vol <= 0) { this.pendingMusic = this.pendingMusic.filter((q) => q[0] !== n); return; } const b = this.get(n); if (!b) { this.pendingMusic = this.pendingMusic.filter((q) => q[0] !== n); this.pendingMusic.push([n, vol]); return; } const src = this.ctx.createBufferSource(); src.buffer = b; src.loop = true; const g = this.ctx.createGain(); g.gain.value = 0; src.connect(g).connect(this.mus); src.start(); m = { g, src }; this.music.set(n, m); }
     m.g.gain.setTargetAtTime(vol, this.ctx.currentTime, fade / 3);
     if (vol <= 0) { const q = m; this.music.delete(n); setTimeout(() => { try { q.src.stop(); q.g.disconnect(); } catch { /* already gone */ } }, fade * 2500); }
   }

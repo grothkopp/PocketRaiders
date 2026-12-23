@@ -47,7 +47,7 @@ export class Hud {
     onResize(() => this.size()); this.size(); void this.top;
   }
   private openNades() { const k = this.R.player.kit; clear(this.nadeMenu); for (const id of NADES) { const n = count(k.bag, id) + count(k.pocket, id); if (n) this.nadeMenu.append(h('button', { onpointerdown: (e: Event) => { e.stopPropagation(); e.preventDefault(); this.nade = id; this.nadeMenu.classList.remove('open'); this.key.nade = ''; } }, itemIcon(id), h('span', n))); } this.nadeMenu.classList.add('open'); }
-  size() { this.pr = Math.min(2, devicePixelRatio || 1); const { w, h: H } = screenState; this.cv.width = w * this.pr; this.cv.height = H * this.pr; const u = unit(); this.cmp.width = Math.min(430 * u, w * 0.48) * this.pr; this.cmp.height = 40 * u * this.pr; this.cmp.style.width = this.cmp.width / this.pr + 'px'; this.cmp.style.height = this.cmp.height / this.pr + 'px'; }
+  size() { this.pr = Math.min(2, devicePixelRatio || 1); const { w, h: H } = screenState; this.cv.width = w * this.pr; this.cv.height = H * this.pr; const u = unit(); this.cmp.width = Math.min(430 * u, w * 0.48) * this.pr; this.cmp.height = 48 * u * this.pr; this.cmp.style.width = this.cmp.width / this.pr + 'px'; this.cmp.style.height = this.cmp.height / this.pr + 'px'; }
   toast(text: string, cls = '') { const e = h('div' + (cls ? '.' + cls : ''), text); this.toastEl.append(e); this.toasts.push({ el: e, t: 0 }); if (this.toasts.length > 3) this.toasts.shift()!.el.remove(); }
   hint(text: string, sec = 7) { this.hintEl.textContent = text; this.hintEl.classList.add('on'); this.hintT = sec; }
   get hinting() { return this.hintT > 0; }
@@ -60,7 +60,7 @@ export class Hud {
 
   update(dt: number) {
     const R = this.R, p = R.player, k = p.kit, I = this.inp, touch = screenState.touch && !I.mouse.seen;
-    this.set('touch', String(touch), (v) => this.el.classList.toggle('desk', v !== 'true'));
+    this.set('touch', String(touch) + I.leftHanded, () => { this.el.classList.toggle('desk', !touch); this.el.classList.toggle('lefty', I.leftHanded); });
     // vitals
     if (p.hp < this.hpS) this.hpT = 0.5; this.hpT -= dt; if (this.hpT < 0) this.hpS = damp(this.hpS, p.hp, 5, dt); if (p.hp > this.hpS) this.hpS = p.hp;
     const hp = p.downed ? (p.bleed / 22) * 100 : p.hp; this.bars[0].style.width = (p.shieldMax ? (p.shield / p.shieldMax) * 100 : 0) + '%'; this.bars[1].style.width = hp + '%'; (this.bars[1].previousSibling as HTMLElement).style.width = (p.downed ? 0 : this.hpS) + '%'; this.bars[2].style.width = p.stam + '%';
@@ -112,7 +112,7 @@ export class Hud {
     // sticks
     if (screenState.touch) {
       const rad = 52 * u, L = I.L, r = I.R; if (L.on) { g.globalAlpha = 0.28; g.strokeStyle = INK; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(L.x, L.y, rad, 0, TAU); g.stroke(); if (L.k > 1) { g.globalAlpha = L.hot ? 0.8 : 0.35; g.strokeStyle = L.hot ? AMB : INK; g.beginPath(); g.arc(L.x, L.y, rad * 1.28, 0, TAU); g.stroke(); } g.globalAlpha = 0.35; g.fillStyle = INK; g.beginPath(); g.arc(L.x + L.dx, L.y + L.dy, 20 * u, 0, TAU); g.fill(); }
-      const lx = I.leftHanded ? 130 * u : screenState.w - 130 * u, X = r.on ? r.x : lx, Y = r.on ? r.y : screenState.h - 112 * u; g.globalAlpha = r.on ? 0.35 : 0.16; g.strokeStyle = INK; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(X, Y, rad * 0.8, 0, TAU); g.stroke(); if (r.on) { g.globalAlpha = r.hot ? 0.9 : 0.3; g.strokeStyle = r.hot ? RED : INK; g.lineWidth = (r.hot ? 3 : 1.5) * u; g.beginPath(); g.arc(X, Y, rad * 1.16, 0, TAU); g.stroke(); g.globalAlpha = 0.4; g.fillStyle = r.hot ? RED : INK; g.beginPath(); g.arc(X + r.dx, Y + r.dy, 20 * u, 0, TAU); g.fill(); } else { g.globalAlpha = 0.22; g.beginPath(); g.moveTo(X - 8 * u, Y); g.lineTo(X + 8 * u, Y); g.moveTo(X, Y - 8 * u); g.lineTo(X, Y + 8 * u); g.stroke(); }
+      const lx = I.leftHanded ? 130 * u + screenState.sl : screenState.w - 130 * u - screenState.sr, X = r.on ? r.x : lx, Y = r.on ? r.y : screenState.h - 112 * u; g.globalAlpha = r.on ? 0.35 : 0.16; g.strokeStyle = INK; g.lineWidth = 1.5 * u; g.beginPath(); g.arc(X, Y, rad * 0.8, 0, TAU); g.stroke(); if (r.on) { g.globalAlpha = r.hot ? 0.9 : 0.3; g.strokeStyle = r.hot ? RED : INK; g.lineWidth = (r.hot ? 3 : 1.5) * u; g.beginPath(); g.arc(X, Y, rad * 1.16, 0, TAU); g.stroke(); g.globalAlpha = 0.4; g.fillStyle = r.hot ? RED : INK; g.beginPath(); g.arc(X + r.dx, Y + r.dy, 20 * u, 0, TAU); g.fill(); } else { g.globalAlpha = 0.22; g.beginPath(); g.moveTo(X - 8 * u, Y); g.lineTo(X + 8 * u, Y); g.moveTo(X, Y - 8 * u); g.lineTo(X, Y + 8 * u); g.stroke(); }
     }
     g.globalAlpha = 1; void dt;
   }

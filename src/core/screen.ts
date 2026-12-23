@@ -2,7 +2,7 @@
  * Keeps the game in landscape. When the phone is held upright, the whole app is turned by 90 degrees
  * instead of asking the player to do it, so pointer positions have to be translated as well.
  */
-export const screenState = { w: 844, h: 390, rot: false, touch: false };
+export const screenState = { w: 844, h: 390, rot: false, touch: false, /** notch on the left and right */ sl: 0, sr: 0 };
 type Fn = () => void; const subs: Fn[] = [];
 export const onResize = (f: Fn) => { subs.push(f); };
 let app: HTMLElement;
@@ -13,6 +13,7 @@ function layout() {
   app.style.width = w + 'px'; app.style.height = h + 'px'; app.style.transform = rot ? `translateX(${vw}px) rotate(90deg)` : ''; app.classList.toggle('rot', rot);
   // interface scale: designed for 390 px of height
   app.style.setProperty('--u', String(Math.max(0.82, Math.min(1.5, h / 390)))); document.documentElement.style.fontSize = Math.max(13, Math.min(24, (h / 390) * 16)) + 'px';
+  const cs = getComputedStyle(app); screenState.sl = parseFloat(cs.getPropertyValue('--sl')) || 0; screenState.sr = parseFloat(cs.getPropertyValue('--sr')) || 0;
   for (const f of subs) f();
 }
 export const unit = () => Math.max(0.82, Math.min(1.5, screenState.h / 390));

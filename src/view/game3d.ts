@@ -31,7 +31,7 @@ export class GameView {
   private seen = new Map<number, { on: boolean; t: number }>(); private nades = new Map<object, THREE.Mesh>(); private nadeGeo = new Map<string, THREE.BufferGeometry>();
   private flashes: { x: number; y: number; z: number; r: number; c: C3; t: number; life: number }[] = [];
   heard: Heard[] = []; time = 0; private lx = 0; private lz = 0; private ly = 0; private inK = 0; private inB = -1; private visSm = new Float32Array(visData.length).fill(20); private visNew = new Float32Array(visData.length);
-  private glintT = 0; private fireT = 0; private crowT = 6; private chirpT = 2; private heartT = 0; private creakT = 12; private boltT = 20; private combat = 0; canarySilent = false; canaryNear = 1; intro = 3.4; flashOn = 0; zoom = 16.4;
+  private glintT = 0; private fireT = 0; private crowT = 6; private chirpT = 2; private heartT = 0; private creakT = 12; private boltT = 20; private combat = 0; canarySilent = false; canaryNear = 1; intro = 3.4; flashOn = 0; zoom = 14.8;
   hits: { weak: boolean; ping: boolean; kill: boolean; t: number }[] = []; hurtFrom: { yaw: number | null; t: number; dmg: number }[] = []; onEvent: (e: Ev) => void = () => {}; private lampPh: number[] = [];
   private v = new THREE.Vector3(); private roof = 0; private outro = 0; private exitAt: { x: number; y: number; z: number } | null = null; debugFree = false;
 
@@ -201,7 +201,7 @@ export class GameView {
     const tx = p.x + Math.sin(p.yaw) * ahead + (p.aiming ? 0 : clamp(p.vx, -6, 6) * 0.33), tz = p.z + Math.cos(p.yaw) * ahead * 1.1 + (p.aiming ? 0 : clamp(p.vz, -6, 6) * 0.36);
     this.lx = damp(this.lx, tx, 4.2, dt); this.lz = damp(this.lz, tz, 4.2, dt); this.ly = damp(this.ly, p.y, 6, dt);
     const giant = this.R.machines.find((m) => m.type === 'ober' && !m.dead), gd = giant ? Math.hypot(giant.x - p.x, giant.z - p.z) : 99;
-    const want = (p.indoors >= 0 ? 14.6 : 16.4) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
+    const want = (p.indoors >= 0 ? 13.2 : 14.8) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
     S.dist = this.zoom; S.look.set(this.lx, this.ly + 1, this.lz - 0.3); S.focus.set(p.x, p.y, p.z);
     // arrival: low behind the shoulder, then up into the air
     if (this.intro > 0) { this.intro -= dt; const k = smooth(0, 2.4, this.intro), a = p.yaw + 0.35 + (3.4 - this.intro) * 0.05, D = 4.2; const x = p.x - Math.sin(a) * D, z = p.z - Math.cos(a) * D, h = this.R.w.ray(p.x, p.y + 1.6, p.z, x, p.y + 1.7, z, SHOT); S.cine = { pos: (S.cine?.pos ?? new THREE.Vector3()).set(lerp(p.x, h.x, 0.92), Math.max(this.R.w.h(h.x, h.z) + 0.6, p.y + 1.5), lerp(p.z, h.z, 0.92)), at: (S.cine?.at ?? new THREE.Vector3()).set(p.x + Math.sin(p.yaw) * 9, p.y + 3.6, p.z + Math.cos(p.yaw) * 9), k, fov: 58 }; if (this.intro <= 0) S.cine = null; }
