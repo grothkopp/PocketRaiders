@@ -43,7 +43,10 @@ export class World {
   slope(x: number, z: number) {
     return Math.hypot(this.h(x + 0.5, z) - this.h(x - 0.5, z), this.h(x, z + 0.5) - this.h(x, z - 0.5));
   }
+  /** Level of the open sea, far below everything while it is away. */
+  tide = -99;
   waterDepth(x: number, z: number) {
+    if (this.tide > -7) { const d = this.tide - this.h(x, z); if (d > 0) return d; }
     for (const w of this.water) if (Math.hypot(x - w.x, z - w.z) < w.r) { const d = w.y - this.h(x, z); if (d > 0) return d; }
     return 0;
   }
@@ -252,11 +255,11 @@ export class World {
     for (let j = 0; j < NAV; j++) for (let i = 0; i < NAV; i++) {
       const x = i - HALF + 0.5, z = j - HALF + 0.5, y = this.h(x, z);
       let b = i < 1 || j < 1 || i >= NAV - 1 || j >= NAV - 1 || this.slope(x, z) > 0.95 || this.waterDepth(x, z) > 1.1;
-      if (!b) for (const c of this.near(x, z, 0.42, p)) {
+      if (!b) for (const c of this.near(x, z, 0.52, p)) {
         if (!(c.mask & MOVE) || c.y1 < y + 0.35 || c.y0 > y + 1.7) continue;
         const dx = x - c.x, dz = z - c.z;
         const d = c.box ? Math.hypot(Math.max(0, Math.abs(dx * c.c - dz * c.s) - c.hx), Math.max(0, Math.abs(dx * c.s + dz * c.c) - c.hz)) : Math.hypot(dx, dz) - c.hx;
-        if (d < 0.4) { b = true; break; }
+        if (d < (c.box && Math.min(c.hx, c.hz) < 0.12 ? 0.5 : 0.4)) { b = true; break; } // thin fences must not slip between two cells
       }
       this.blocked[j * NAV + i] = b ? 1 : 0;
     }
@@ -274,6 +277,11 @@ export class World {
         if (this.clear[m] > d) { this.clear[m] = d; q.push(m); }
       }
     }
+  }
+  /** Closes ground that the tide has taken. Cheap enough to be called while a raid is running. */
+  flood() {
+    for (let k = 0; k < NAV * NAV; k++) if (!this.blocked[k] && this.waterDepth((k % NAV) - HALF + 0.5, ((k / NAV) | 0) - HALF + 0.5) > 1.1) { this.blocked[k] = 1; this.clear[k] = 0; }
+    this.areas.clear();
   }
   /** Marks the largest connected area where every spot can be reached. */
   mainArea(): (x: number, z: number, r: number) => boolean {
@@ -315,7 +323,12 @@ export class World {
   /** Can the straight line be walked? */
   walkLine(x0: number, z0: number, x1: number, z1: number, clear = 1) {
     const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.45);
-    for (let k = 1; k < n; k++) if (!this.walkable(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n, clear)) return false;
+    // shoulders need room as well: a line that only just clears the end of a wall gets people stuck on it
+    const sx = clear > 1 || d < 0.01 ? 0 : ((z1 - z0) / d) * 0.3, sz = clear > 1 || d < 0.01 ? 0 : ((x0 - x1) / d) * 0.3;
+    for (let k = 1; k < n; k++) {
+      const x = x0 + ((x1 - x0) * k) / n, z = z0 + ((z1 - z0) * k) / n;
+      if (!this.walkable(x, z, clear) || (clear === 1 && (!this.walkable(x + sx, z + sz, 1) || !this.walkable(x - sx, z - sz, 1)))) return false;
+    }
     return true;
   }
   private g = new Float32Array(NAV * NAV);
@@ -342,7 +355,17 @@ export class World {
     for (let r = 1; r < 40; r++) { let b: { x: number; z: number } | null = null, bd = 1e9; for (let k = 0; k < r * 8; k++) { const a = (k / (r * 8)) * Math.PI * 2, x = Math.floor(to.x + Math.sin(a) * r) + 0.5, z = Math.floor(to.z + Math.cos(a) * r) + 0.5, d = Math.hypot(x - to.x, z - to.z); if (d < bd && Math.abs(x) < HALF && Math.abs(z) < HALF && L[this.idx(x, z)] === id) { bd = d; b = { x, z }; } } if (b) return b; }
     return null;
   }
+  /** Someone pressed against a wall stands off the grid: the closest cell on their own side, not the one behind the wall. */
+  private stepOff(x: number, z: number): { x: number; z: number } | null {
+    let best: { x: number; z: number } | null = null, bd = 9; const i0 = Math.floor(x), j0 = Math.floor(z), y = this.h(x, z);
+    for (let j = -3; j <= 3; j++) for (let i = -3; i <= 3; i++) {
+      const px = i0 + i + 0.5, pz = j0 + j + 0.5, d = Math.hypot(px - x, pz - z);
+      if (d < bd && this.walkable(px, pz, 1) && !this.ray(x, y + 0.45, z, px, this.h(px, pz) + 0.45, pz, MOVE, false).col) { bd = d; best = { x: px, z: pz }; }
+    }
+    return best;
+  }
   path(x0: number, z0: number, x1: number, z1: number, clear = 1, cost?: (x: number, z: number) => number): { x: number; z: number }[] | null {
+    if (!this.walkable(x0, z0, 1)) { const s = this.stepOff(x0, z0); if (s) { const p = this.path(s.x, s.z, x1, z1, clear, cost); return p && [s, ...p]; } }
     const a = this.nearestFree(x0, z0, clear) ?? this.nearestFree(x0, z0, 1), b1 = this.nearestFree(x1, z1, clear);
     if (!a || !b1) return null;
     const b = this.reachable(a, b1, clear); if (!b) return null;

@@ -16,6 +16,8 @@ Play: https://grothkopp.github.io/PocketRaiders/ (hold the phone sideways; on an
 | Bandage, reload, swap, lamp | buttons | H, R, Q, F |
 | Bag, map, pause | buttons, tap the compass for the map | I, M, Esc |
 
+Stand still for a moment in a quiet spot and the camera looks up. Crows take off when somebody walks past, letters hang on posts, and once per raid the place itself wakes up.
+
 ## Working on it
 
 ```
@@ -31,6 +33,7 @@ Every push to `main` runs the tests, builds the game and publishes `dist/` (see 
 ## How it is put together
 
 - `src/sim` is the whole game without a picture: maps, machines, raiders, loot, sound that others can hear. It runs in Node, takes one `Cmd` per raider and step, and reports what happened as events. Bots and the player use the same `Raider` and the same commands, so a bot can later be replaced by a real player.
+  `happenings.ts` has the big event of each map, the crows and the letters.
 - `src/view` reads a raid and draws it with three.js. All models are built in code (`models.ts`, `props.ts`).
 - `src/audio` synthesizes every sound and the music when the game starts. There are no audio files.
 - `src/data` holds items, machines, recipes, texts. Texts are `[English, German]`.

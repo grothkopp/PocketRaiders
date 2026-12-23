@@ -4,11 +4,12 @@ import { item, type Stack } from '../data/items';
 import { MACHINES, type MType } from '../data/machines';
 import { rollLoot } from '../data/loot';
 import { NAMES, LINES, type LineKey } from '../data/lines';
+import { drowned, floodlit, setup, stepHappenings, type Flock, type Found, type Scene } from './happenings';
 import { count, items, mk, put, take } from './inv';
 import { buildMap, toLocal, toWorld, type GameMap, type MapId } from './mapgen';
 import { MOVE, SHOT, World, type Collider } from './world';
 import { IDLE, Raider, fitBag, type Cmd, type Kit } from './raider';
-import { makeMachine, partsUpdate, stepMachine, hurtMachine, hearMachine } from './machines';
+import { makeMachine, partsUpdate, stepMachine, hurtMachine, release, hearMachine } from './machines';
 import { Brain, type Temper } from './brain';
 import type { Barrel, Bullet, Entity, Ev, Exit, Fire, Grenade, LootBox, Machine, Shell, Smoke } from './types';
 
@@ -19,9 +20,9 @@ export const CONDS: Record<CondId, Conditions> = {
   nacht: { id: 'nacht', sight: 0.8, hear: 1.1, rich: 1.45, dark: 0.85 },
   sturm: { id: 'sturm', sight: 0.72, hear: 0.6, rich: 1.2, dark: 0.4 },
 };
-export interface RaidOpts { map: MapId; cond: CondId; seed: number; kit: Kit; rep: number; canary: number; duration?: number; raiders?: number; easy?: boolean }
+export interface RaidOpts { map: MapId; cond: CondId; seed: number; kit: Kit; rep: number; canary: number; duration?: number; raiders?: number; easy?: boolean; /** letters that may be found up there */ letters?: string[]; /** the player knows what the Overman is waiting for */ knows?: boolean }
 export type RaidEnd = { how: 'lift' | 'hatch' | 'dead' | 'late'; by: string; where: string } | null;
-export interface Prompt { kind: 'loot' | 'call' | 'go' | 'hatch' | 'hack' | 'revive'; ref: any; dur: number; blocked?: string }
+export interface Prompt { kind: 'loot' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter'; ref: any; dur: number; blocked?: string }
 
 export class Raid {
   map: GameMap; w: World; rng: Rng; cond: Conditions;
@@ -36,7 +37,7 @@ export class Raid {
   rep: number;
   private barrelOf = new Map<Collider, Barrel>();
   private boxId = 1; private waveT = 200; private lateT: number; private giantAt: number; private warnT = 0;
-  colTmp: Collider[] = [];
+  colTmp: Collider[] = []; scene!: Scene; flocks: Flock[] = []; letters: Found[] = []; read: string[] = [];
 
   constructor(public o: RaidOpts) {
     this.map = buildMap(o.map); this.w = this.map.world; this.rng = new Rng(o.seed); this.cond = CONDS[o.cond];
@@ -79,7 +80,10 @@ export class Raid {
     this.lateT = r.range(35, 70);
     this.giantAt = D * (o.cond === 'nacht' ? 0.2 : 0.42) * r.range(0.8, 1.2);
     for (const q of this.machines) partsUpdate(this, q, 0);
+    setup(this, o.letters ?? []);
   }
+  /** Something draws a machine to a place without telling it who is there. */
+  lure(m: Machine, x: number, z: number) { hearMachine(this, m, x, z, 0.6, 'lure', 0); }
 
   // ---- Setup ---------------------------------------------------------------
   private placeRaider(q: Raider, s: { x: number; z: number }) {
@@ -135,7 +139,7 @@ export class Raid {
   }
   /** Everyone within earshot hears it; walls swallow almost half of the range. */
   noise(x: number, z: number, r: number, kind: string, src: number) {
-    r *= this.cond.hear;
+    r *= this.cond.hear * drowned(this, kind);
     for (const m of this.machines) if (!m.dead && m.id !== src) {
       const d = Math.hypot(m.x - x, m.z - z);
       if (d < r * m.def.hear && (d < r * 0.55 || this.w.los(m.x, m.y + 1.5, m.z, x, this.w.h(x, z) + 1.2, z))) hearMachine(this, m, x, z, d / r, kind, src);
@@ -169,7 +173,7 @@ export class Raid {
     }
     for (const m of this.machines) stepMachine(this, m, dt);
     this.separate();
-    this.stepBullets(dt); this.stepGrenades(dt); this.stepShells(dt); this.stepFields(dt); this.stepExits(dt); this.director(dt);
+    this.stepBullets(dt); this.stepGrenades(dt); this.stepShells(dt); this.stepFields(dt); this.stepExits(dt); this.director(dt); stepHappenings(this, dt);
     this.machines = this.machines.filter((m) => !(m.dead && m.deadT > 40));
     this.raiders = this.raiders.filter((q) => q.isPlayer || !(q.gone || (q.dead && this.time - q.lastHurt > 60)));
     for (const id of this.brains.keys()) if (!this.raiders.some((q) => q.id === id)) this.brains.delete(id);
@@ -260,7 +264,7 @@ export class Raid {
       if (q.act?.kind === 'use') sp *= 0.55;
       if (q.latched) sp *= 0.6;
       if (q.slowT > 0) sp *= 0.55;
-      if (depth > 0.15) sp *= 0.62;
+      if (depth > 0.15) sp *= depth > 0.85 ? 0.46 : 0.62;
     }
     q.stam = clamp(q.stam + (q.sprinting ? -10 : mag > 0.2 ? 11 : 19) * dt, 0, 100);
     let tx = c.mx * sp, tz = c.mz * sp;
@@ -311,7 +315,7 @@ export class Raid {
     q.indoors = this.inside(q.x, q.z);
     let lit = 0;
     for (const l of this.map.lamps) { const d = Math.hypot(l.x - q.x, l.z - q.z); if (d < l.r) lit = Math.max(lit, 1 - d / l.r); }
-    q.lit = lit;
+    if (q.indoors < 0) lit = Math.max(lit, floodlit(this)); q.lit = lit;
     let ex = q.crouch || q.downed ? 0.62 : 1;
     ex *= q.speed > 4.5 ? 1.25 : q.speed > 0.4 ? 1 : 0.8;
     ex *= lerp(1, 0.45, this.cond.dark * (1 - lit));
@@ -322,6 +326,8 @@ export class Raid {
     // status effects
     if (q.burnT > 0) { q.burnT -= dt; this.hurtRaider(q, 6 * dt, 0, 'fire', true); if (q.dead) return; if (depth > 0.1) q.burnT = 0; }
     if (q.latched) { if (q.latched.dead) q.latched = null; else this.hurtRaider(q, 11 * dt, q.latched.id, 'assel', true); if (q.dead) return; }
+    // the sea is cold: it does not kill, but it leaves nobody unharmed
+    if (depth > 1.1) { q.cold += dt; if (q.cold > 5 && q.hp > 15) { if (q.cold - dt <= 5) this.ev('cold', q.x, q.y, q.z, { id: q.id }); q.hp -= 2.5 * dt; } } else q.cold = Math.max(0, q.cold - dt * 2);
     // aim
     q.focus = q.aiming ? clamp01(q.focus + dt * (q.speed > 1 ? 0.25 : 1.1)) : Math.max(0, q.focus - dt * 3);
     if (q.isPlayer) this.assist(q);
@@ -371,6 +377,7 @@ export class Raid {
     for (const m of this.machines) if (m.type === 'posten' && !m.dead && !m.off && see(m.x, m.z, 0.9)) {
       if (Math.abs(wrapA(yawOf(q.x - m.x, q.z - m.z) - m.yaw)) > 1.7 && m.alert < 2) best = { kind: 'hack', ref: m, dur: 2.2 };
     }
+    if (q.isPlayer) for (const l of this.letters) if (see(l.x, l.z, 0.9)) best = { kind: 'letter', ref: l, dur: 0.5 };
     for (const b of this.boxes) if ((!b.opened || b.items.some((i) => i)) && see(b.x, b.z, b.opened ? 1.15 : 1)) best = { kind: 'loot', ref: b, dur: b.opened || b.type === 'rucksack' || b.type === 'wrack' ? 0.25 : 1.1 };
     return best;
   }
@@ -412,6 +419,8 @@ export class Raid {
       if (e.state === 'open') { e.state = 'leaving'; e.t = 0; this.ev('doors', e.spot.x, e.spot.y, e.spot.z, { open: false }); }
     } else if (a.kind === 'hatch') {
       if (take(q.kit.bag, 'schluessel', 1) || take(q.kit.pocket, 'schluessel', 1)) this.leave(q, 'hatch', (a.ref as Exit).spot.name);
+    } else if (a.kind === 'letter') {
+      const l = a.ref as Found; this.letters = this.letters.filter((k) => k !== l); this.read.push(l.id); this.ev('letter', l.x, l.y, l.z, { id: q.id, letter: l.id });
     } else if (a.kind === 'hack') {
       const m = a.ref as Machine;
       m.off = true; m.dead = true; m.state = 'dead'; m.alert = 0; m.deadT = -1e9;
@@ -440,6 +449,11 @@ export class Raid {
   }
 
   private emote(q: Raider, id: string) {
+    if (id === 'schicht') { // the one sentence the Overman has been waiting for
+      this.speak(q, 'schicht', true);
+      const m = this.machines.find((k) => k.type === 'ober' && !k.dead); if (m && this.o.knows && q.indoors < 0 && (m.tracks.get(q.id)?.seen || Math.hypot(m.aim.x - q.x, m.aim.z - q.z) < 7)) release(this, m, q);
+      return;
+    }
     this.speak(q, id === 'komm' ? 'gruss' : id === 'weg' ? 'abstand' : id === 'danke' ? 'danke' : 'frieden', true);
     this.ev('emote', q.x, q.y, q.z, { id: q.id, emote: id });
     for (const b of this.brains.values()) {

@@ -11,6 +11,7 @@ import { SHOT } from '../sim/world';
 import { MachineView, RaiderView } from './actors';
 import { atmos, type Atmos } from './atmos';
 import { Fx } from './fx';
+import { HappenView } from './happen';
 import { CLOTH, GLOW, Geo, METAL } from './geo';
 import { U, visData } from './mat';
 import type { Stage } from './stage';
@@ -22,11 +23,17 @@ const rnd = (a: number, b: number) => a + (b - a) * Math.random();
 const hex = (n: number): C3 => { const c = new THREE.Color(n); return [c.r, c.g, c.b]; };
 const VIEW_R = 36;
 
+/** What is worth looking up at: x, z, height. */
+const LANDMARKS: Record<string, [number, number, number][]> = {
+  restloch: [[-30, -8, 24], [66, -82, 40], [-78, -90, 14], [-52, 70, 16]],
+  ebbe: [[-58, -11, 30], [2, -11, 30], [60, -11, 30], [4, 33, 16], [88, 90, 24]],
+  siedlung: [[8, -78, 26], [14, 48, 16], [-72, -42, 22], [-20, 14, 22], [70, 18, 22]],
+};
 export interface Heard { x: number; z: number; kind: 'step' | 'shot' | 'machine' | 'boom' | 'voice' | 'bell'; k: number; t: number }
 
 /** Shows a running raid: reads the simulation, never writes to it. */
 export class GameView {
-  world!: World3D; fx: Fx; at!: Atmos; R!: Raid;
+  world!: World3D; hap!: HappenView; fx: Fx; at!: Atmos; R!: Raid;
   raiders = new Map<number, RaiderView>(); machines = new Map<number, MachineView>();
   private seen = new Map<number, { on: boolean; t: number }>(); private nades = new Map<object, THREE.Mesh>(); private nadeGeo = new Map<string, THREE.BufferGeometry>();
   private flashes: { x: number; y: number; z: number; r: number; c: C3; t: number; life: number }[] = [];
@@ -41,7 +48,7 @@ export class GameView {
     this.R = R; this.at = atmos(R.o.map, R.o.cond); this.stage.setAtmos(this.at); this.fx.setAtmos(this.at); this.fx.hFn = (x, z) => R.w.h(x, z);
     this.world = new World3D(R.map, this.at);
     for (const k of this.world.build(R)) yield k * 0.92;
-    this.stage.scene.add(this.world.group, this.fx.group);
+    this.hap = new HappenView(R, this.world); this.stage.scene.add(this.world.group, this.hap.group, this.fx.group);
     this.lampPh = R.map.lamps.map(() => Math.random() * 90);
     const p = R.player; this.lx = p.x; this.lz = p.z; this.ly = p.y; R.w.visibility(p.x, p.eye, p.z, VIEW_R, this.visSm); visData.set(this.visSm);
     this.syncActors(); yield 0.96;
@@ -49,7 +56,7 @@ export class GameView {
   dispose() {
     for (const v of this.raiders.values()) v.dispose(); for (const v of this.machines.values()) v.dispose();
     for (const m of this.nades.values()) m.removeFromParent(); for (const g of this.nadeGeo.values()) g.dispose();
-    this.fx.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.fx.group.removeFromParent(); this.world.dispose();
+    this.fx.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.fx.group.removeFromParent(); this.hap.dispose(); this.world.dispose();
   }
   private syncActors() {
     const R = this.R, S = this.stage.scene;
@@ -118,7 +125,7 @@ export class GameView {
         break; }
       case 'flesh': this.snd(e.shield ? 'h_shield' : 'h_flesh', e, me ? 0.8 : 0.7, 26); if (rv) rv.rig.em.uFlash.value = 0.8; if (near) { if (e.shield) F.sparks(e.x, e.y, e.z, 6, [0.9, 1.8, 2.4], 3.2); else F.dust(e.x, e.y, e.z, 3, [0.13, 0.02, 0.015], 0.13, 0.9, 0.55, 0.45); } break;
       case 'mhit': {
-        this.snd(e.weak ? 'h_weak' : e.ping ? 'h_ping' : 'h_metall', e, e.weak ? 0.95 : 0.65, 45); if (mv) mv.rig.em.uFlash.value = e.weak ? 1 : e.ping ? 0 : 0.35;
+        this.snd(e.weak ? 'h_weak' : e.ping ? 'h_ping' : 'h_metall', e, e.weak ? 0.95 : 0.65, 45); if (mv) mv.rig.em.uFlash.value = e.weak ? 0.85 : e.ping ? 0 : 0.22;
         if (near) { if (e.weak) { F.sparks(e.x, e.y, e.z, 11, [3.4, 1.9, 0.5], 5.5); F.flash(e.x, e.y, e.z, 0.55, [3.2, 1.8, 0.6], 0.07); } else F.sparks(e.x, e.y, e.z, e.ping ? 3 : 5, e.ping ? [1.2, 1.2, 1.3] : [2.4, 1.5, 0.7], 4); }
         if (e.by === p.id) { this.hits.push({ weak: e.weak, ping: e.ping, kill: false, t: 0 }); audio.play(e.weak ? 'hitweak' : 'hitmark', { vol: e.ping ? 0.35 : 0.8, ui: true }); }
         break; }
@@ -126,7 +133,7 @@ export class GameView {
       case 'boom': { this.snd('boom', e, 1, 95, clamp(1.25 - e.r * 0.06, 0.8, 1.2), 0.5); this.hear(e, 'boom', 90); F.boom(e.x, e.y, e.z, e.r * 0.75); this.flash(e.x, e.y + 1.4, e.z, 20, [5.5, 3.2, 1.4], 0.22); const k = clamp01(1 - d / 24); S.shake = Math.min(1, S.shake + k * 0.9); if (k > 0.3) audio.buzz(Math.round(k * 120)); break; }
       case 'emp': this.snd('emp', e, 1, 60, 1, 0.4); F.ring(e.x, e.z, 0.4, 26, [0.7, 1.6, 2.4], 0.9, 0.3); F.sparks(e.x, e.y + 0.4, e.z, 26, [1, 2.2, 3.4], 8); this.flash(e.x, e.y + 1, e.z, 16, [1.4, 3, 4.4], 0.2); break;
       case 'stun': F.sparks(e.x, e.y, e.z, 14, [1, 2.2, 3.4], 4); break;
-      case 'hurt': if (rv) rv.rig.em.uFlash.value = Math.max(rv.rig.em.uFlash.value, 0.5); if (me) { this.hurtFrom.push({ yaw: e.from, t: 0, dmg: e.dmg }); S.post.uHurt.value = Math.min(1, S.post.uHurt.value + 0.25 + e.dmg / 55); S.shake = Math.min(1, S.shake + e.dmg / 90); audio.play('hurt', { vol: clamp(0.3 + e.dmg / 50, 0.3, 1) }); audio.buzz(clamp(e.dmg * 2, 18, 90)); } break;
+      case 'hurt': if (rv) rv.rig.em.uFlash.value = Math.max(rv.rig.em.uFlash.value, 0.5); if (me) { this.hurtFrom.push({ yaw: e.from, t: 0, dmg: e.dmg }); S.post.uHurt.value = Math.min(0.72, S.post.uHurt.value + 0.25 + e.dmg / 55); S.shake = Math.min(1, S.shake + e.dmg / 90); audio.play('hurt', { vol: clamp(0.3 + e.dmg / 50, 0.3, 1) }); audio.buzz(clamp(e.dmg * 2, 18, 90)); } break;
       case 'shieldbreak': this.snd('shieldbreak', e, me ? 1 : 0.8, 34); if (rv) F.sparks(e.x, e.y + 0.3, e.z, 18, [0.8, 1.9, 2.7], 5); if (me) audio.buzz([30, 40, 60]); break;
       case 'down': this.snd('h_flesh', e, 1, 26, 0.7); if (near) F.dust(e.x, e.y + 0.1, e.z, 6, dirt, 0.4, 1, 0.4); if (me) audio.buzz([80, 60, 160]); if (e.by === p.id) this.hits.push({ weak: false, ping: false, kill: true, t: 0 }); break;
       case 'death': this.snd('h_flesh', e, 1, 26, 0.6); if (near) { F.dust(e.x, e.y + 0.1, e.z, 5, dirt, 0.4, 0.8, 0.35); F.add({ x: e.x, y: e.y + 0.05, z: e.z, s: 0.7, ds: 0.03, r: 0.05, g: 0.008, b: 0.006, a: 0.7, life: 60, k: 5 }); } if (e.by === p.id) this.hits.push({ weak: false, ping: false, kill: true, t: 0 }); break;
@@ -158,6 +165,10 @@ export class GameView {
       case 'bell': this.snd('bell', e, 0.95, 75, 1, 0.4); this.hear(e, 'bell', 90); break;
       case 'doors': this.snd('door', e, 1, 45, e.open ? 1 : 0.85); break;
       case 'left': this.snd('winch', e, 1, 50, 0.9); break;
+      case 'crows': this.snd('crow', e, 1, 60, 1, 0.4); this.snd('flutter', e, 1, 44, 0.7); this.snd('crow', e, 0.8, 60, 1.15, 0.4); if (e.by !== p.id) this.hear(e, 'step', 46); break;
+      case 'letter': if (me) audio.play('page', { vol: 0.8 }); break;
+      case 'scene': if (e.phase === 'soon') { if (e.kind === 'digger') audio.play('horn', { vol: 0.7, rate: 1.6, wet: 1 }); if (e.kind === 'tide') audio.play('horn', { vol: 0.55, rate: 0.62, wet: 1 }); if (e.kind === 'power') audio.play('emp', { vol: 0.35, rate: 0.5, wet: 0.6 }); } else if (e.kind === 'power') audio.play(e.phase === 'on' ? 'stamp' : 'shieldbreak', { vol: 0.9, rate: 0.6, wet: 0.8 }); break;
+      case 'released': { const m = R.machines.find((q) => q.id === e.id); if (m && e.by === p.id) this.vista = { m, t: 8 }; } audio.play('horn', { vol: 0.5, rate: 0.8, wet: 1 }); audio.play('healed', { vol: 0.7, rate: 0.5, delay: 1.6, wet: 1 }); break;
       case 'siren': audio.play('shift', { vol: 0.5, wet: 1 }); break;
       case 'ignite': this.world.burnBush(e.bush); this.snd('smoke', e, 0.8, 30, 0.7); break;
       case 'cancel': if (me) audio.play('no', { vol: 0.4 }); break;
@@ -184,7 +195,7 @@ export class GameView {
     // machines and people
     for (const v of this.raiders.values()) { const on = this.checkSeen(v.r, dt); v.update(dt, this.time, v.r.isPlayer ? 1 : on ? 1 : 0); }
     for (const v of this.machines.values()) { const on = this.checkSeen(v.m, dt); v.update(dt, this.time, on || v.m.type === 'ober' ? 1 : 0); }
-    this.world.update(R, dt, this.time);
+    this.world.update(R, dt, this.time); this.hap.update(dt, this.time, S, F);
     let i = 0; for (const r of R.raiders) if (!r.dead && !r.gone && i < 4 && Math.hypot(r.x - p.x, r.z - p.z) < 25 && (r.isPlayer || this.visible(r.id))) U.uPush.value[i++].set(r.x, r.y, r.z, r.crouch ? 0.6 : 1); for (; i < 6; i++) U.uPush.value[i].w = 0;
     this.machineFx(dt); this.shotsFx(dt); this.fieldsFx(dt); this.lights(dt); this.hints(dt); this.ambient(dt);
     this.camera(dt);
@@ -198,17 +209,36 @@ export class GameView {
   private camera(dt: number) {
     const p = this.R.player, S = this.stage; if (this.debugFree) { S.placeCamera(dt); return; }
     const ws = p.stats, ahead = p.aiming ? (ws?.scoped ? 8 : 4.8) * (ws ? clamp(ws.range / 28, 0.7, 1.25) : 1) : 0, sp = Math.hypot(p.vx, p.vz);
-    const tx = p.x + Math.sin(p.yaw) * ahead + (p.aiming ? 0 : clamp(p.vx, -6, 6) * 0.33), tz = p.z + Math.cos(p.yaw) * ahead * 1.1 + (p.aiming ? 0 : clamp(p.vz, -6, 6) * 0.36);
+    const tx = p.x + Math.sin(p.yaw) * ahead + (p.aiming ? 0 : clamp(p.vx, -6, 6) * 0.33), tz = p.z + Math.cos(p.yaw) * ahead * (Math.cos(p.yaw) < 0 ? 0.74 : 1.1) + (p.aiming ? 0 : clamp(p.vz, -6, 6) * 0.36);
     this.lx = damp(this.lx, tx, 4.2, dt); this.lz = damp(this.lz, tz, 4.2, dt); this.ly = damp(this.ly, p.y, 6, dt);
     const giant = this.R.machines.find((m) => m.type === 'ober' && !m.dead), gd = giant ? Math.hypot(giant.x - p.x, giant.z - p.z) : 99;
     const want = (p.indoors >= 0 ? 12.6 : 14.6) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
     S.dist = this.zoom; S.look.set(this.lx, this.ly + 1, this.lz - 0.6); S.focus.set(p.x, p.y, p.z);
     // arrival: low behind the shoulder, then up into the air
     if (this.intro > 0) { this.intro -= dt; const k = smooth(0, 2.4, this.intro), a = p.yaw + 0.35 + (3.4 - this.intro) * 0.05, D = 4.2; const x = p.x - Math.sin(a) * D, z = p.z - Math.cos(a) * D, h = this.R.w.ray(p.x, p.y + 1.6, p.z, x, p.y + 1.7, z, SHOT); S.cine = { pos: (S.cine?.pos ?? new THREE.Vector3()).set(lerp(p.x, h.x, 0.92), Math.max(this.R.w.h(h.x, h.z) + 0.6, p.y + 1.5), lerp(p.z, h.z, 0.92)), at: (S.cine?.at ?? new THREE.Vector3()).set(p.x + Math.sin(p.yaw) * 9, p.y + 3.6, p.z + Math.cos(p.yaw) * 9), k, fov: 58 }; if (this.intro <= 0) S.cine = null; }
+    else this.look(dt, p, sp);
     if (this.outro > 0 && this.exitAt) { /* the winner rides down with the cage */ S.dist = this.zoom - this.outro * 2; }
     U.uCine.value = S.cine ? S.cine.k : 0;
     S.placeCamera(dt);
     const q = S.project(p.x, p.y + 1, p.z, this.sp), rx = U.uRes.value.x / S.w; U.uCut.value.set(q.x * rx, U.uRes.value.y - q.y * rx, S.cam.position.distanceTo(this.v.set(p.x, p.y + 1, p.z)), S.cine && S.cine.k > 0.05 ? 0 : 1);
+  }
+  /** A fight, or something about to become one: no time to read. */
+  get busy() { return this.combat > 0.1 || this.hurtFrom.length > 0; }
+  /** the last look at a machine that has been sent home */ private vista: { m: Machine; t: number } | null = null;
+  gaze = 0; private idleT = 0; private gazeYaw = 0; private moved = false; /** set when a new place was reached: the first look comes sooner */ fresh = false;
+  /** Whoever stands still in a quiet moment looks up: the camera sinks behind the shoulder and shows how large everything is. */
+  private look(dt: number, p: Raider, sp: number) {
+    const S = this.stage, R = this.R, hot = this.busy || R.machines.some((m) => !m.dead && m.alert > 0 && Math.hypot(m.x - p.x, m.z - p.z) < 26);
+    const calm = sp < 0.25 && !p.aiming && !p.act && !p.openBox && !p.downed && !p.dead && !R.end && p.indoors < 0 && !p.crouch && !S.shift && !hot;
+    if (sp > 1) this.moved = true; const wait = this.fresh ? 1.4 : 3.4; this.idleT = calm && this.moved ? this.idleT + dt : 0; if (this.gaze >= 1) this.fresh = false; S.pitch = damp(S.pitch, p.aiming || hot || p.indoors >= 0 ? 0.82 : sp > 1 ? 0.68 : 0.75, p.aiming || hot ? 3.5 : 0.8, dt);
+    if (this.idleT > wait && this.gaze === 0) { // turn towards the closest landmark that is neither on top of us nor lost in the haze
+      let best = 1e9; this.gazeYaw = p.yaw; for (const [x, z, h] of LANDMARKS[R.o.map]) { const d = Math.hypot(x - p.x, z - p.z); if (d < h * 0.55 || d > 75) continue; const c = Math.abs(d - h * 1.3); if (c < best) { best = c; this.gazeYaw = Math.atan2(x - p.x, z - p.z); } }
+    }
+    const was = this.gaze; this.gaze = this.idleT > wait || (this.gaze > 0 && this.idleT > 0) ? Math.min(1, this.gaze + dt / 3.2) : Math.max(0, this.gaze - dt / 0.45);
+    const v = this.vista; if (v) { v.t -= dt; if (v.t <= 0 || p.dead || p.downed || R.end || (v.t < 6 && sp > 1)) this.vista = null; else { this.gazeYaw = Math.atan2(v.m.x - p.x, v.m.z - p.z); this.gaze = Math.min(1, was + dt / 2.4); this.idleT = 9; } }
+    if (this.gaze <= 0) { if (S.cine) S.cine = null; return; }
+    const a = this.gazeYaw - 0.22 + Math.sin(this.time * 0.13) * 0.1, D = 5.4, x = p.x - Math.sin(a) * D, z = p.z - Math.cos(a) * D, h = R.w.ray(p.x, p.y + 1.6, p.z, x, p.y + 1.8, z, SHOT);
+    S.cine = { pos: (S.cine?.pos ?? new THREE.Vector3()).set(lerp(p.x, h.x, 0.9), Math.max(R.w.h(h.x, h.z) + 0.7, p.y + 1.7), lerp(p.z, h.z, 0.9)), at: (S.cine?.at ?? new THREE.Vector3()).set(p.x + Math.sin(this.gazeYaw) * 14, p.y + (v ? 7.5 : 5.6), p.z + Math.cos(this.gazeYaw) * 14), k: smooth(0, 1, this.gaze), fov: 60 };
   }
   private sp = { x: 0, y: 0, z: 0 };
 
@@ -269,9 +299,10 @@ export class GameView {
     for (const v of this.world.exits) if (v.lamp && Math.hypot(v.ex.spot.x - p.x, v.ex.spot.z - p.z) < 34 && v.ex.state !== 'closed') { const q = toWorld(v.ex.spot, 0, 2.6), g = v.lamp.uGlow.value; S.light({ x: q.x, y: v.ex.spot.y + 3, z: q.z, r: 9, c: [g.r * 1.3, g.g * 1.3, g.b * 1.3], pr: v.ex.state === 'idle' ? 0 : 1 }); }
     for (const r of R.raiders) if (r.light && !r.dead && !r.gone && (r.isPlayer || this.visible(r.id))) { const sy = -0.24, n = 1 / Math.hypot(1, sy); S.light({ x: r.x + Math.sin(r.yaw) * 0.35, y: r.y + 1.62, z: r.z + Math.cos(r.yaw) * 0.35, r: 19, c: [2.5, 2.25, 1.8], dir: [Math.sin(r.yaw) * n, sy * n, Math.cos(r.yaw) * n], cos: 0.86, occ: r.isPlayer, pr: r.isPlayer ? 5 : 1 }); }
     // a trace of light around the player keeps the figure readable at night
-    S.light({ x: p.x, y: p.y + 2.6, z: p.z + 0.6, r: 6, c: [0.16 + dark * 0.34, 0.15 + dark * 0.33, 0.14 + dark * 0.36], pr: 4, occ: true });
+    S.light({ x: p.x, y: p.y + 2.6, z: p.z + 0.6, r: 6 + dark * 5, c: [0.16 + dark * (p.indoors >= 0 ? 0.95 : 0.62), 0.15 + dark * (p.indoors >= 0 ? 0.88 : 0.6), 0.14 + dark * (p.indoors >= 0 ? 0.82 : 0.62)], pr: 4, occ: true, soft: true });
     let n = 0; for (const f of R.fires) if (n < 3 && Math.hypot(f.x - p.x, f.z - p.z) < 26) { n++; const k = clamp01(f.t) * (0.8 + 0.25 * Math.sin(this.time * 17 + f.x)); S.light({ x: f.x, y: f.y + 1, z: f.z, r: 8, c: [2.2 * k, 1.0 * k, 0.32 * k], pr: 0.5 }); }
     for (const m of R.machines) {
+      if (m.dead && m.off && m.type === 'ober' && m.deadT < 5) { const k = (1 - m.deadT / 5) * (Math.sin(m.deadT * 40) * Math.sin(m.deadT * 7) > 0.7 ? 0.3 : 1), y = m.y - 1.2, dx = m.aim.x - m.x, dy = m.aim.y - y, dz = m.aim.z - m.z, l = Math.hypot(dx, dy, dz) || 1; S.light({ x: m.x, y, z: m.z, r: 42, c: [5 * k, 4.6 * k, 3.8 * k], dir: [dx / l, dy / l, dz / l], cos: Math.cos(Math.atan(5.4 / l)), pr: 4 }); this.fx.line(m.x, y, m.z, m.aim.x, m.aim.y, m.aim.z, 2.6, [1.1 * k, 1.0 * k, 0.8 * k], 0.06); }
       if (m.dead) continue; const d = Math.hypot(m.x - p.x, m.z - p.z);
       if (m.type === 'ober' && d < 70) { const y = m.y - 1.2, dx = (m.mode === 'beam' ? m.dir.x : m.aim.x) - m.x, dy = m.aim.y - y, dz = (m.mode === 'beam' ? m.dir.z : m.aim.z) - m.z, l = Math.hypot(dx, dy, dz) || 1; const c: C3 = m.mode === 'beam' ? [7, 3.2, 1.2] : m.alert === 2 ? [6.5, 1.8, 0.9] : m.alert === 1 ? [6, 4.2, 1.8] : [4.8, 5.2, 5.4]; S.light({ x: m.x, y, z: m.z, r: 42, c, dir: [dx / l, dy / l, dz / l], cos: Math.cos(Math.atan(5.4 / l)), pr: 4 }); }
       else if (m.type === 'melder' && d < 34) { const dx = m.aim.x - m.x, dy = R.w.h(m.aim.x, m.aim.z) - m.y, dz = m.aim.z - m.z, l = Math.hypot(dx, dy, dz) || 1, c: C3 = m.alert === 2 ? [5, 0.9, 0.4] : m.alert === 1 ? [4.6, 2.8, 0.8] : [2.6, 3.2, 3.6]; S.light({ x: m.x, y: m.y - 0.1, z: m.z, r: 13, c, dir: [dx / l, dy / l, dz / l], cos: 0.93, pr: 1.4 }); }

@@ -7,7 +7,7 @@ import type { Barrel, Exit, LootBox } from '../sim/types';
 import type { Atmos } from './atmos';
 import { CLOTH, GLOW, Geo, LEAF, METAL, rgb } from './geo';
 import { U, entMat, patch, staticMat, type EntMat } from './mat';
-import { BUILD, buildBox, buildHouse, leaves, type Pal } from './props';
+import { BUILD, buildBox, buildHouse, leaves, type Pal, type Pane } from './props';
 import { PALS } from './atmos';
 
 const CH = 45, NC = Math.ceil((EXT * 2) / CH);
@@ -23,10 +23,28 @@ function soften(a: Uint8ClampedArray, S: number, r: number) {
   }
 }
 
+/** What happened here before: chain tracks from place to place, burnt craters, oil under wrecks. */
+function scars(map: GameMap, g: CanvasRenderingContext2D, r: Rng) {
+  const P = map.pois; g.lineCap = 'butt';
+  for (let i = 0; i < 16; i++) { // two chains, pressed into the soil link by link
+    const a = r.pick(P), b = r.pick(P), n = 7; if (a === b) continue; const px = r.range(-22, 22), pz = r.range(-22, 22), pts: [number, number][] = [];
+    for (let k = 0; k <= n; k++) { const t = k / n, w = Math.sin(t * Math.PI); pts.push([a.x + (b.x - a.x) * t + px * w + r.range(-3, 3), a.z + (b.z - a.z) * t + pz * w + r.range(-3, 3)]); }
+    const big = r.chance(0.35), gap = big ? 2.1 : 1.05, al = r.range(0.35, 0.8);
+    for (const s of [-1, 1]) for (const [w, dash, k] of [[big ? 1.1 : 0.5, [], 0.45], [big ? 1.1 : 0.5, [0.28, 0.34], 1]] as [number, number[], number][]) {
+      g.setLineDash(dash); g.lineWidth = w; g.strokeStyle = `rgba(255,255,255,${al * k})`; g.beginPath();
+      pts.forEach((p, i) => { const q = pts[Math.min(n, i + 1)], o = pts[Math.max(0, i - 1)], dx = q[0] - o[0], dz = q[1] - o[1], L = Math.hypot(dx, dz) || 1, x = p[0] - (dz / L) * gap * s, z = p[1] + (dx / L) * gap * s; if (i) g.lineTo(x, z); else g.moveTo(x, z); }); g.stroke();
+    }
+  }
+  g.setLineDash([]);
+  const blot = (x: number, z: number, R: number, al: number, rays: number) => { const q = g.createRadialGradient(x, z, R * 0.1, x, z, R); q.addColorStop(0, `rgba(255,255,255,${al})`); q.addColorStop(0.55, `rgba(255,255,255,${al * 0.7})`); q.addColorStop(1, 'rgba(255,255,255,0)'); g.fillStyle = q; g.beginPath(); for (let i = 0; i <= 22; i++) { const a = (i / 22) * TAU, k = R * (i % 22 ? r.range(0.62, 1) : 0.8); g.lineTo(x + Math.sin(a) * k, z + Math.cos(a) * k); } g.fill(); for (let i = 0; i < rays; i++) { const a = r.range(0, TAU), l = R * r.range(1, 1.9); g.strokeStyle = `rgba(255,255,255,${al * 0.5})`; g.lineWidth = r.range(0.15, 0.5); g.beginPath(); g.moveTo(x + Math.sin(a) * R * 0.5, z + Math.cos(a) * R * 0.5); g.lineTo(x + Math.sin(a) * l, z + Math.cos(a) * l); g.stroke(); } };
+  for (let i = 0; i < 46; i++) blot(r.range(-96, 96), r.range(-96, 96), r.range(1.2, 4.2), r.range(0.5, 1), 9);
+  for (const p of map.props) if (['auto', 'transporter', 'laster', 'bus', 'tram', 'tank', 'trafo', 'bagger', 'wrackriese'].includes(p.t)) for (let i = 0; i < 3; i++) blot(p.x + r.range(-2.5, 2.5), p.z + r.range(-2.5, 2.5), r.range(0.8, 2.4), r.range(0.4, 0.9), 0);
+}
+
 /** Packs roads, wetness and contact shadow of the whole map into one texture. */
 function splat(map: GameMap) {
   const S = 1024, k = S / (EXT * 2), cv = () => { const c = document.createElement('canvas'); c.width = c.height = S; const g = c.getContext('2d', { willReadFrequently: true })!; g.fillStyle = '#000'; g.fillRect(0, 0, S, S); g.setTransform(k, 0, 0, k, S / 2, S / 2); return g; };
-  const road = cv(), dirt = cv(), ao = cv(), r = new Rng(3);
+  const road = cv(), dirt = cv(), ao = cv(), scar = cv(), r = new Rng(3);
   for (const rd of map.roads) {
     const g = rd.k === 'erde' || rd.k === 'schiene' ? dirt : road;
     g.lineCap = g.lineJoin = 'round';
@@ -38,15 +56,16 @@ function splat(map: GameMap) {
   road.globalCompositeOperation = 'destination-over'; road.fillStyle = '#000'; road.fillRect(-EXT, -EXT, EXT * 2, EXT * 2);
   ao.fillStyle = '#fff';
   for (const c of map.world.colliders) { if (c.y0 > map.world.h(c.x, c.z) + 1.5) continue; ao.save(); ao.translate(c.x, c.z); if (c.box) { ao.rotate(-Math.atan2(c.s, c.c)); const e = 0.3; ao.fillRect(-c.hx - e, -c.hz - e, (c.hx + e) * 2, (c.hz + e) * 2); } else { ao.beginPath(); ao.arc(0, 0, c.hx + 0.3, 0, TAU); ao.fill(); } ao.restore(); }
-  const A = road.getImageData(0, 0, S, S).data, B = dirt.getImageData(0, 0, S, S).data, C = ao.getImageData(0, 0, S, S).data, d = new Uint8Array(S * S * 4);
+  scars(map, scar, new Rng(19));
+  const A = road.getImageData(0, 0, S, S).data, B = dirt.getImageData(0, 0, S, S).data, C = ao.getImageData(0, 0, S, S).data, D = scar.getImageData(0, 0, S, S).data, d = new Uint8Array(S * S * 4);
   soften(C, S, 3); soften(A, S, 1); soften(B, S, 2);
-  for (let i = 0; i < S * S; i++) { d[i * 4] = A[i * 4]; d[i * 4 + 1] = B[i * 4]; d[i * 4 + 3] = C[i * 4]; }
+  for (let i = 0; i < S * S; i++) { d[i * 4] = A[i * 4]; d[i * 4 + 1] = B[i * 4]; d[i * 4 + 2] = D[i * 4]; d[i * 4 + 3] = C[i * 4]; }
   const t = new THREE.DataTexture(d, S, S, THREE.RGBAFormat); t.magFilter = THREE.LinearFilter; t.minFilter = THREE.LinearMipmapLinearFilter; t.generateMipmaps = true; t.needsUpdate = true;
   return t;
 }
 
 const GROUND_HEAD = /* glsl */ `
-uniform sampler2D uSplat, uGrit; uniform vec3 uDirt, uDirt2, uGrass, uRock, uAsph; uniform float uGrassK; uniform vec3 uSkyC; uniform vec3 uSunD; uniform vec3 uSunC;
+uniform sampler2D uSplat, uGrit; uniform vec3 uDirt, uDirt2, uGrass, uRock, uAsph; uniform float uGrassK, uSeam; uniform vec3 uSkyC; uniform vec3 uSunD; uniform vec3 uSunC;
 vec3 wetSpec;
 mat2 turn(float a) { float c = cos(a), s = sin(a); return mat2(c, s, -s, c); }
 `;
@@ -73,7 +92,11 @@ vec4 rk = texture2D(uNoise, vec2(vW.x + vW.z, vW.y * 2.2) * 0.07), rk2 = texture
 c = mix(c, uRock * (0.35 + 0.75 * rk.r + 0.35 * rk2.r) * mix(0.75, 1.0, smoothstep(0.02, 0.2, rk.a)) * (0.88 + 0.2 * sin(vW.y * 4.0 + a2.r * 9.0 + a1.r * 6.0)), steep);
 vec3 ac = uAsph * (0.62 + 0.5 * a2.r + 0.34 * a4.r) * mix(0.42, 1.0, smoothstep(0.01, 0.07, texture2D(uNoise, p2 * 0.031).a)) * mix(0.8, 1.0, smoothstep(0.01, 0.12, texture2D(uNoise, p3 * 0.09).a));
 ac = mix(ac, uDirt * 0.8, smoothstep(0.55, 0.75, a1.g * 0.05 + a3.r) * 0.45); ac *= 1.0 - g1.b * 0.2;
+// the deeper the pit, the more coal lies open
+float coal = uSeam * smoothstep(-3.6, -7.5, vW.y + (a2.r - 0.5) * 5.0 + (a3.r - 0.5) * 2.0) * (1.0 - track * 0.55);
+c = mix(c, vec3(0.052, 0.049, 0.052) * (0.55 + 1.1 * a4.r + 1.6 * relief), coal * 0.8);
 c = mix(c, ac, as);
+float sc = sp.b * (0.55 + 0.6 * a4.r) * (1.0 - steep); c = mix(c, c * 0.36 + vec3(0.006, 0.005, 0.004), min(1.0, sc * 1.15));
 c *= 1.0 + relief * mix(1.0, 0.16, as) * (1.0 - steep * 0.6) * (1.0 - uWet * 0.3);
 c *= 1.0 - sp.a * 0.55;
 float pud = smoothstep(0.55, 0.64, a2.r * 0.6 + (1.0 - a1.r) * 0.42 + as * 0.03) * uWet * (1.0 - steep) * (1.0 - sp.a);
@@ -84,7 +107,7 @@ diffuseColor.rgb = c;
   vec3 pn = normalize(vec3(rip.x, 1.0, rip.y)); vec3 h = normalize(vd + uSunD);
   float fr = 0.12 + 0.88 * pow(1.0 - max(0.0, dot(vd, pn)), 4.0);
   wetSpec = pud * (uSkyC * fr * 1.5 + uSunC * pow(max(0.0, dot(pn, h)), 260.0) * 0.5);
-  for (int i = 0; i < ${8}; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5) continue; vec3 hh = normalize(vd + ld / l); wetSpec += pud * uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 170.0) * 0.8 * (1.0 - l / (uLp[i].w * 1.6)); }
+  for (int i = 0; i < ${8}; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5 || uLd[i].w < -1.5) continue; float cn = uLd[i].w > -0.99 ? smoothstep(uLd[i].w, 1.0, dot(-ld / l, uLd[i].xyz)) : 1.0; vec3 hh = normalize(vd + ld / l); wetSpec += cn * pud * min(uLc[i].rgb, vec3(2.4)) * pow(max(0.0, dot(pn, hh)), 170.0) * 0.8 * (1.0 - l / (uLp[i].w * 1.6)); }
 }
 `;
 
@@ -115,7 +138,7 @@ export class World3D {
       g.push(p.x, p.y, p.z, p.rot, p.s); BUILD[p.t](g, p, P, r); g.pop();
       if (++i % 60 === 0) yield 0.2 + 0.2 * (i / m.props.length);
     }
-    for (const b of m.blds) { buildHouse(geo(G, b.x, b.z), b, P); yield 0.4 + 0.2 * (++i / (m.props.length + m.blds.length)); }
+    for (const b of m.blds) { buildHouse(geo(G, b.x, b.z), b, P, this.panes); yield 0.4 + 0.2 * (++i / (m.props.length + m.blds.length)); }
     for (const l of m.lamps) if (l.h < 20 && l.h > 1) geo(G, l.x, l.z).push(l.x, l.y + l.h, l.z).box(0, 0, 1.25, 0.2, 0.05, 0.45, l.col, { m: GLOW, k: 2.2 }).pop();
     for (const rd of m.roads) if (rd.k === 'schiene') this.rails(rd.pts, geo.bind(null, G) as any, w);
     // grass and small stones
@@ -180,8 +203,8 @@ export class World3D {
     const c = (x: number) => ({ value: new THREE.Color(x) });
     const sun = new THREE.Vector3(...at.sun).normalize();
     const mat = patch(new THREE.MeshLambertMaterial(), {
-      noCut: true, wetSpec: true, key: 'ground', fragHead: 'varying vec3 vWN;\n' + GROUND_HEAD, fragMid: GROUND_MID,
-      own: { uSplat: { value: t }, uGrit: U.uGrit, uGrassK: { value: at.grassK }, uDirt: c(at.dirt), uDirt2: c(at.dirt2), uGrass: c(at.grass), uRock: c(at.rock), uAsph: c(at.asphalt), uSkyC: c(at.fog), uSunD: { value: sun }, uSunC: { value: new THREE.Color(at.sunCol).multiplyScalar(at.sunI * 0.3) } },
+      noCut: true, hillCut: true, wetSpec: true, key: 'ground', fragHead: 'varying vec3 vWN;\n' + GROUND_HEAD, fragMid: GROUND_MID,
+      own: { uSplat: { value: t }, uGrit: U.uGrit, uGrassK: { value: at.grassK }, uSeam: { value: this.map.id === 'restloch' ? 1 : 0 }, uDirt: c(at.dirt), uDirt2: c(at.dirt2), uGrass: c(at.grass), uRock: c(at.rock), uAsph: c(at.asphalt), uSkyC: c(at.fog), uSunD: { value: sun }, uSunC: { value: new THREE.Color(at.sunCol).multiplyScalar(at.sunI * 0.3) } },
     });
     const prev = mat.onBeforeCompile;
     mat.onBeforeCompile = (s, r) => { prev.call(mat, s, r); s.vertexShader = 'varying vec3 vWN;\n' + s.vertexShader.replace('#include <beginnormal_vertex>', '#include <beginnormal_vertex>\nvWN = objectNormal;'); };
@@ -202,15 +225,23 @@ export class World3D {
       this.group.add(m); this.chunks.push(m); this.disposables.push(g);
     }
   }
-  private water() {
-    if (!this.map.world.water.length) return;
+  /** Panes on the upper floors, for the night the power comes back. */
+  panes: Pane[] = [];
+  private wm: THREE.Material | null = null;
+  waterMat() {
+    if (this.wm) return this.wm;
     const mat = patch(new THREE.MeshLambertMaterial({ transparent: true, opacity: 0.86 }), { noCut: true, key: 'water', wetSpec: true, own: { uSkyC: { value: new THREE.Color(this.at.fog) } }, fragHead: 'uniform vec3 uSkyC; vec3 wetSpec;\n', fragMid: /* glsl */ `
       diffuseColor.rgb = vec3(0.030, 0.036, 0.030);
-      { vec2 r1 = texture2D(uNoise, vW.xz * 0.06 + uTime * 0.012).rg, r2 = texture2D(uNoise, vW.zx * 0.17 - uTime * 0.02).rg; vec3 pn = normalize(vec3((r1.x + r2.x - 1.0) * 0.32, 1.0, (r1.y + r2.y - 1.0) * 0.32));
+      { vec2 r1 = texture2D(uNoise, vW.xz * 0.06 + uTime * 0.012).rg, r2 = texture2D(uNoise, vW.zx * 0.17 - uTime * 0.02).rg; float dep = vW.y - vM.y, wob = r2.x * 0.5 + 0.5 * sin(uTime * 0.7 + r1.y * 9.0) * 0.4;
+        diffuseColor.a *= mix(0.35, 1.0, smoothstep(0.0, 0.9, dep)); float foam = smoothstep(0.42, 0.0, abs(dep - 0.16 - wob * 0.3)) * smoothstep(0.42, 0.66, r2.y + r1.x * 0.35); diffuseColor.rgb += foam * 0.32; diffuseColor.a = max(diffuseColor.a, foam * 0.85);
+        vec3 pn = normalize(vec3((r1.x + r2.x - 1.0) * 0.32, 1.0, (r1.y + r2.y - 1.0) * 0.32));
       vec3 vd = normalize(cameraPosition - vW); float fr = 0.08 + 0.92 * pow(1.0 - max(0.0, dot(vd, pn)), 3.5); wetSpec = uSkyC * (fr * 1.5 + smoothstep(0.62, 0.72, r1.x * r2.x * 2.0) * 0.12);
-      for (int i = 0; i < 8; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5) continue; vec3 hh = normalize(vd + ld / l); wetSpec += uLc[i].rgb * pow(max(0.0, dot(pn, hh)), 90.0) * (1.0 - l / (uLp[i].w * 1.6)); } }` });
-    this.disposables.push(mat);
-    for (const q of this.map.world.water) { const g = new THREE.CircleGeometry(q.r + 1.5, 40); g.rotateX(-Math.PI / 2); g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(9), 2)); const m = new THREE.Mesh(g, mat); m.position.set(q.x, q.y, q.z); this.group.add(m); this.disposables.push(g); }
+      for (int i = 0; i < 8; i++) { if (i >= uLn) break; vec3 ld = uLp[i].xyz - vW; float l = length(ld); if (l > uLp[i].w * 1.6 || uLp[i].w < 6.5 || uLd[i].w < -1.5) continue; float cn = uLd[i].w > -0.99 ? smoothstep(uLd[i].w, 1.0, dot(-ld / l, uLd[i].xyz)) : 1.0; vec3 hh = normalize(vd + ld / l); wetSpec += cn * min(uLc[i].rgb, vec3(2.4)) * pow(max(0.0, dot(pn, hh)), 90.0) * (1.0 - l / (uLp[i].w * 1.6)); } }` });
+    this.disposables.push(mat); return (this.wm = mat);
+  }
+  private water() {
+    if (!this.map.world.water.length) return; const mat = this.waterMat();
+    for (const q of this.map.world.water) { const g = new THREE.CircleGeometry(q.r + 1.5, 40); g.rotateX(-Math.PI / 2); g.setAttribute('aM', new THREE.Float32BufferAttribute(new Float32Array(g.attributes.position.count * 2).fill(-50), 2)); const m = new THREE.Mesh(g, mat); m.position.set(q.x, q.y, q.z); this.group.add(m); this.disposables.push(g); }
   }
   private bushes() {
     const P = this.pal, r = new Rng(12), kinds: Geo[] = [];

@@ -106,8 +106,7 @@ export const BUILD: Record<string, B> = {
     g.truss([0, 9, -4], [0, 13, -30], 3, 2.6, 10, 0.34, c); g.box(0, 11.5, -29, 7, 4.4, 5, d, M);
     for (const s of [-1, 1]) { g.bar([s * 1.4, 26, -6], [s * 1.5, 9, 31], 0.13, DARK, M); g.bar([s * 1.4, 26, -6], [s * 1.5, 9.8, 18], 0.13, DARK, M); g.bar([s * 1.4, 26, -6], [s * 1.5, 14.5, -28], 0.13, DARK, M); }
     g.truss([-3, 9, 0], [-28, 12, -8], 2.2, 2, 10, 0.24, c); 
-    g.push(0, 6.6, 34.5, 0, 1, 0, Math.PI / 2); g.cyl(0, -1, 0, 5.6, 5.6, 2, 22, y, M); g.cyl(0, -1.25, 0, 2, 2, 2.5, 12, d, M);
-    for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; g.push(Math.sin(a) * 6.3, 0, Math.cos(a) * 6.3, a); g.box(0, 0, 0, 1.7, 2.5, 1.7, 0x57422c, { ...M, taperZ: 1 }); g.box(0.9, 0, 0.55, 0.35, 2.6, 0.5, d, M); g.pop(); } g.pop(); void P;
+    void P;
   },
   frachter: (g, _p, P, r) => {
     const c: Col = 0x5b2f24, top: Col = 0x2c4048; const HULL = 8;
@@ -173,7 +172,16 @@ export function buildBox(g: Geo, type: LootType, open: boolean, P: Pal, owner?: 
 }
 
 /** Ruined building from the same wall list the simulation uses. */
-export function buildHouse(g: Geo, b: Bld, P: Pal) {
+/** The bucket wheel of the excavator, lying on its axle: it still turns now and then. */
+export function buildWheel(g: Geo) {
+  const y: Col = 0x8a6a26, d: Col = 0x3a3631;
+  g.cyl(0, -1, 0, 5.6, 5.6, 2, 22, y, M); g.cyl(0, -1.25, 0, 2, 2, 2.5, 12, d, M);
+  for (let i = 0; i < 8; i++) { const a = (i / 8) * TAU; for (const q of [-1.04, 1.04]) g.bar([Math.sin(a) * 1.6, q, Math.cos(a) * 1.6], [Math.sin(a) * 5.2, q, Math.cos(a) * 5.2], 0.42, d, M); }
+  for (let i = 0; i < 14; i++) { const a = (i / 14) * TAU; g.push(Math.sin(a) * 6.3, 0, Math.cos(a) * 6.3, a); g.box(0, 0, 0, 1.7, 2.5, 1.7, 0x57422c, { ...M, taperZ: 1 }); g.box(0.9, 0, 0.55, 0.35, 2.6, 0.5, d, M); g.pop(); }
+}
+/** A window pane on an upper floor, in world coordinates. */
+export interface Pane { x: number; y: number; z: number; rot: number; w: number }
+export function buildHouse(g: Geo, b: Bld, P: Pal, panes?: Pane[]) {
   const r = new Rng(b.seed), H = b.h, hw = b.w / 2, hd = b.d / 2;
   const wc = b.style === 'platte' ? shade(P.concrete, 1.05) : b.style === 'beton' ? shade(P.concrete, 0.95) : b.style === 'halle' || b.style === 'schuppen' ? P.metal : r.pick(P.wall), m = b.style === 'halle' || b.style === 'schuppen' ? METAL : STONE;
   const inner = mixC(wc, 0x8a8468, 0.45);
@@ -202,7 +210,7 @@ export function buildHouse(g: Geo, b: Bld, P: Pal) {
         if (r.chance(b.ruin * 0.16 * f)) continue;
         const put = (u: number, y0: number, w: number, h: number, c: Col, t = 0.3, mm = m) => (ax ? g.box(q + u, y + y0 + h / 2, o, w, h, t, c, { m: mm }) : g.box(o, y + y0 + h / 2, q + u, t, h, w, c, { m: mm }));
         put(0, 0, bw, 0.9, wc); put(0, 2.2, bw, 0.8, shade(wc, 0.95)); put(-bw * 0.36, 0.9, bw * 0.28, 1.3, wc); put(bw * 0.36, 0.9, bw * 0.28, 1.3, wc);
-        if (r.chance(0.55)) put(0, 0.9, bw * 0.44, 1.3, r.chance(0.3) ? 0x8a8270 : GLASS, 0.08, METAL);
+        if (r.chance(0.55)) { put(0, 0.9, bw * 0.44, 1.3, r.chance(0.3) ? 0x8a8270 : GLASS, 0.08, METAL); if (panes) { const lx = ax ? q : o, lz = ax ? o : q, cs = Math.cos(b.rot), sn = Math.sin(b.rot); panes.push({ x: b.x + lx * cs + lz * sn, y: b.y + y + 1.55, z: b.z - lx * sn + lz * cs, rot: b.rot + (ax ? 0 : Math.PI / 2), w: bw * 0.42 }); } }
         if (b.style === 'platte') { put(0, -0.06, bw, 0.12, shade(wc, 0.6), 0.36); if (ax && o > 0 && i % 2 === 0 && r.chance(0.8)) { g.box(q, y + 0.1, o + 0.7, bw * 0.9, 0.14, 1.3, shade(wc, 0.8)); g.box(q, y + 0.55, o + 1.3, bw * 0.9, 0.85, 0.08, r.pick<Col>([0x6a4a34, 0x4c5c58, 0x7a7450, wc]), { m: CLOTH }); } }
       }
     }

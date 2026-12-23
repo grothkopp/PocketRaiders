@@ -143,6 +143,12 @@ const FRAG_CUT = /* glsl */ `
   }
 }
 #endif
+#ifdef HILLCUT
+if (uCut.w > 0.0 && vW.y > uPlayer.y + 0.7) { // a ridge between the camera and the player opens up
+  float t = 1.0 / gl_FragCoord.w / uCut.z; vec2 s = (gl_FragCoord.xy - uCut.xy) / uRes.y;
+  if (t < 0.965 && smoothstep(0.2, 0.13, length(s * vec2(0.85, 1.0))) * uCut.w > bayer(gl_FragCoord.xy)) discard;
+}
+#endif
 #ifdef FADE
 if (uFade < 0.99 && uFade <= bayer(gl_FragCoord.xy)) discard;
 #endif
@@ -212,9 +218,9 @@ const FRAG_END = /* glsl */ `
 }
 `;
 
-export interface PatchOpt { sway?: boolean; local?: boolean; noCut?: boolean; fade?: boolean; glow?: boolean; flash?: boolean; fragHead?: string; fragMid?: string; wetSpec?: boolean; own?: Record<string, THREE.IUniform>; key?: string }
+export interface PatchOpt { sway?: boolean; local?: boolean; noCut?: boolean; fade?: boolean; glow?: boolean; flash?: boolean; fragHead?: string; fragMid?: string; hillCut?: boolean; wetSpec?: boolean; own?: Record<string, THREE.IUniform>; key?: string }
 export function patch<T extends THREE.Material>(m: T, o: PatchOpt = {}): T {
-  const defs = [o.sway && 'SWAY', o.local && 'LOCAL', o.noCut && 'NOCUT', o.fade && 'FADE', o.glow && 'GLOWCOL', o.flash && 'FLASH', o.wetSpec && 'WETSPEC'].filter(Boolean).map((d) => `#define ${d}\n`).join('');
+  const defs = [o.sway && 'SWAY', o.local && 'LOCAL', o.noCut && 'NOCUT', o.fade && 'FADE', o.hillCut && 'HILLCUT', o.glow && 'GLOWCOL', o.flash && 'FLASH', o.wetSpec && 'WETSPEC'].filter(Boolean).map((d) => `#define ${d}\n`).join('');
   m.onBeforeCompile = (s) => {
     Object.assign(s.uniforms, U, o.own ?? {});
     s.vertexShader = defs + VERT_HEAD + s.vertexShader

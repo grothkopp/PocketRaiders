@@ -1,12 +1,13 @@
 import { audio } from '../audio/engine';
 import { tr, trf, type Tx } from '../core/i18n';
-import { clamp, wrapA, yawOf } from '../core/math';
+import { Rng, clamp, wrapA, yawOf } from '../core/math';
 import { goFullscreen, onResize, screenState } from '../core/screen';
 import { item } from '../data/items';
+import { LETTERS, letter } from '../data/letters';
 import { MACHINES, type MType } from '../data/machines';
 import { placeName } from '../data/names';
 import { quest } from '../meta/quests';
-import { depart, openQuests, store, type Save, type Trail } from '../meta/save';
+import { depart, knowsAll, lettersFor, openQuests, store, type Save, type Trail } from '../meta/save';
 import { count } from '../sim/inv';
 import { Raid, type CondId } from '../sim/raid';
 import type { MapId } from '../sim/mapgen';
@@ -31,7 +32,7 @@ export class RaidGame {
   private tapT = 0; private tapYaw = 0; private tapGo = false; private pend: Partial<Cmd> = {}; private seenPlace = ''; private tips = new Set<string>(); private tipCd = 5; private slow = 1; private acc = 0; private done = false; private warned = 0; private unvis: () => void; time = 0;
 
   constructor(private S: Stage, private save: Save, private map: MapId, private cond: CondId, private loan: boolean, seed: number, private finish: (o: Outcome) => void, private pauseMenu: (g: RaidGame) => void) {
-    this.R = new Raid({ map, cond, seed, kit: depart(save, loan), rep: save.rep, canary: save.up.kanari, easy: easy(save) }); store(save);
+    this.R = new Raid({ map, cond, seed, kit: depart(save, loan), rep: save.rep, canary: save.up.kanari, easy: easy(save), letters: lettersFor(save, map, new Rng(seed + 5)), knows: knowsAll(save) }); store(save);
     this.V = new GameView(S); this.inp = new Input(this.el); this.inp.leftHanded = save.set.left;
     const f = () => { if (document.hidden) this.pause(); }; document.addEventListener('visibilitychange', f); this.unvis = () => document.removeEventListener('visibilitychange', f);
   }
@@ -72,7 +73,7 @@ export class RaidGame {
     if (this.V.intro > 1.2) { Object.assign(cmd, { mx: 0, mz: 0, fire: false, aim: null, roll: false }); }
     const n = Math.max(1, Math.ceil(dt / 0.0334)); dt /= n;
     if (!R.end || this.over < 1.4) for (let i = 0; i < n; i++) { if (R.end && (R.end.how === 'lift' || R.end.how === 'hatch')) break; R.step(dt, i ? { ...cmd, roll: false, reload: false, swap: false, interact: false, use: null, throwAt: null, emote: null, light: undefined } : cmd); }
-    this.V.frame(real * this.slow); this.hud.el.classList.toggle('intro', this.V.intro > 0.5); this.hud.update(real); this.bag.update();
+    this.V.frame(real * this.slow); this.hud.el.classList.toggle('intro', this.V.intro > 0.5); this.hud.el.classList.toggle('gazing', this.V.gaze > 0.35); this.hud.update(real); this.bag.update();
     if (this.bag.used) { this.pend.use = this.bag.used; this.bag.used = null; }
     if (this.mapOn && this.sheet) drawLive(this.mapCv, this.sheet, R, this.hud.marks, this.time);
     this.watch(real);
@@ -108,32 +109,43 @@ export class RaidGame {
       case 'revived': if (me && e.by) { const r = this.R.raider(e.by); if (r) H.toast(trf(['{0} helped you up', '{0} hat dir aufgeholfen'], r.name), 'good'); } break;
       case 'closed': if (!e.hatch) H.toast(trf(['{0} has stopped running', '{0} fährt nicht mehr'], placeName(e.name)), 'bad'); break;
       case 'called': if (!me && Math.hypot(e.x - p.x, e.z - p.z) < 70) H.toast(tr(['Someone called a lift nearby', 'Jemand hat in der Nähe einen Korb gerufen'])); break;
+      case 'letter': if (me) { const l = letter(e.letter); if (!this.save.letters.includes(l.id)) this.save.letters.push(l.id); store(this.save); this.R.o.knows = knowsAll(this.save); H.letter(tr(l.who), tr(l.text), `${this.save.letters.length}/${LETTERS.length}`); if (this.R.o.knows) this.tip('schicht', ['You have read them all. You know what to say to the big one now. Stand in its light.', 'Du hast alle gelesen. Du weißt jetzt, was man dem Großen sagt. Stell dich in sein Licht.'], true); } break;
+      case 'scene': { const S = SCENES[e.kind as keyof typeof SCENES], t = S[e.phase as keyof typeof S]; if (t) H.toast(tr(t)); break; }
+      case 'cold': if (me) H.toast(tr(['The water is ice cold. Get out.', 'Das Wasser ist eiskalt. Raus da.']), 'bad'); break;
+      case 'released': H.toast(tr(['It sets down its lamp. The shift is over.', 'Er stellt die Lampe ab. Feierabend.']), 'good'); break;
       case 'giant': H.toast(tr(['Something very big is walking up here', 'Etwas sehr Großes läuft hier oben'])); break;
       case 'clock': H.toast(e.left >= 120 ? trf(['{0} minutes until the last lift', 'Noch {0} Minuten bis zum letzten Korb'], Math.round(e.left / 60)) : trf(['{0} seconds until the last lift', 'Noch {0} Sekunden bis zum letzten Korb'], e.left), e.left <= 120 ? 'bad' : ''); break;
       case 'break': { const n = MACHINES[e.type as MType].parts.find((q) => q.id === e.part)?.name; if (e.by === p.id && n) H.toast(trf(['{0} broken', '{0} zerstört'], tr(n)), 'good'); break; }
       case 'reveal': if (me && e.item && item(e.item).rar >= 3) H.toast(tr(item(e.item).name), 'rare'); break;
     }
   }
-  private tip(id: string, t: Tx, now = false) { if (this.tips.has(id) || !this.save.set.hints) return false; if (this.save.seen['t_' + id] && !now) { this.tips.add(id); return false; } this.tips.add(id); this.save.seen['t_' + id] = true; this.hud.hint(tr(t), now ? 6 : 7.5); this.tipCd = 9; return true; }
+  private tip(id: string, t: Tx, now = false) { if (this.tips.has(id) || !this.save.set.hints) return false; if (this.save.seen['t_' + id] && !now) { this.tips.add(id); return false; } this.tips.add(id); this.save.seen['t_' + id] = true; this.hud.hint(tr(t), now ? 6 : 7.5); this.tipCd = 14; return true; }
   private watch(dt: number) {
     const R = this.R, p = R.player, V = this.V; if (V.intro > 0.3 || R.end) return;
     for (const m of R.machines) if (V.visible(m.id) && !this.save.met.includes(m.type) && Math.hypot(m.x - p.x, m.z - p.z) < 30) { this.save.met.push(m.type); this.hud.toast(trf(['New in the archive: {0}', 'Neu im Archiv: {0}'], tr(MACHINES[m.type].name))); }
-    const o = R.map.pois.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < q.r); if (o && o.name !== this.seenPlace) { this.seenPlace = o.name; if (!this.trail.visited.has(o.name)) { this.trail.visited.add(o.name); this.showPlace(placeName(o.name)); this.hud.marks = this.hud.marks.filter((q) => q.name !== o.name); } }
-    this.tipCd -= dt; if (this.tipCd > 0 || this.hud.hinting) return; const T = screenState.touch && !this.inp.mouse.seen, near = R.machines.filter((m) => !m.dead && V.visible(m.id)), t = R.time;
+    const o = R.map.pois.find((q) => Math.hypot(q.x - p.x, q.z - p.z) < q.r); if (o && o.name !== this.seenPlace) { this.seenPlace = o.name; if (!this.trail.visited.has(o.name)) { this.trail.visited.add(o.name); V.fresh = true; if (!V.busy) this.showPlace(placeName(o.name)); this.hud.marks = this.hud.marks.filter((q) => q.name !== o.name); } }
+    this.tipCd -= dt; if (this.tipCd > 0 || this.hud.hinting || V.gaze > 0) return; const T = screenState.touch && !this.inp.mouse.seen, near = R.machines.filter((m) => !m.dead && V.visible(m.id)), t = R.time;
+    if (near.some((m) => m.alert === 1) && this.tip('alert', ['An arc around you shows who is getting suspicious. Break the line of sight.', 'Ein Bogen um dich zeigt, wer Verdacht schöpft. Unterbrich die Sichtlinie.'])) return;
+    if (near.some((m) => m.alert === 2) && this.tip('weak', ['Plates make bullets bounce off. Wait for the amber crosshair, that is the weak spot.', 'An Panzerplatten prallt alles ab. Warte auf das gelbe Fadenkreuz, das ist die Schwachstelle.'])) return;
+    if (V.busy) return;
     if (!this.tips.has('moved') && this.tip('move', T ? ['Left thumb walks. Push past the ring to run.', 'Linker Daumen läuft. Über den Ring hinaus: rennen.'] : ['WASD walks, Shift runs, the mouse aims.', 'WASD läuft, Umschalt rennt, die Maus zielt.'])) return;
     if (t > 9 && this.tip('aim', T ? ['Right thumb aims. Push it outward to fire, or tap for a quick shot.', 'Rechter Daumen zielt. Nach außen drücken schießt, Antippen gibt einen Schnellschuss.'] : ['Right button aims, left button fires. Space rolls, C crouches.', 'Rechte Taste zielt, linke schießt. Leertaste rollt, C duckt.'])) return;
     if (R.prompt(p)?.kind === 'loot' && this.tip('loot', ['Searching makes a little noise and takes both hands.', 'Durchsuchen macht etwas Lärm und braucht beide Hände.'])) return;
     if (V.canarySilent && this.tip('bird', ['Your canary has stopped singing. There is a machine nearby.', 'Dein Kanarienvogel singt nicht mehr. In der Nähe ist eine Maschine.'])) return;
-    if (near.some((m) => m.alert === 1) && this.tip('alert', ['An arc around you shows who is getting suspicious. Break the line of sight.', 'Ein Bogen um dich zeigt, wer Verdacht schöpft. Unterbrich die Sichtlinie.'])) return;
-    if (near.some((m) => m.alert === 2) && this.tip('weak', ['Plates make bullets bounce off. Wait for the amber crosshair, that is the weak spot.', 'An Panzerplatten prallt alles ab. Warte auf das gelbe Fadenkreuz, das ist die Schwachstelle.'])) return;
     if (p.inBush && !p.crouch && this.tip('bush', ['Crouch in a bush and nobody sees you until you shoot.', 'Duck dich im Busch, dann sieht dich niemand, bis du schießt.'])) return;
     if (R.raiders.some((r) => r !== p && !r.dead && V.visible(r.id) && Math.hypot(r.x - p.x, r.z - p.z) < 16) && this.tip('talk', ['Not every raider wants to shoot. The speech button says you come in peace.', 'Nicht jeder Raider will schießen. Die Sprechtaste sagt, dass du nichts Böses willst.'])) return;
     if (V.heard.some((q) => q.kind === 'step') && this.tip('ear', ['The compass swells where a sound comes from. Red is a machine, white is footsteps.', 'Der Kompass schwillt an, wo etwas zu hören ist. Rot ist eine Maschine, Weiß sind Schritte.'])) return;
     if ((t > 150 || p.looted >= 4) && this.tip('exit', ['Triangles on the compass are lifts. Calling one rings a bell that everybody hears.', 'Dreiecke im Kompass sind Förderkörbe. Beim Rufen läutet eine Glocke, die jeder hört.'])) return;
+    if (t > 45 && p.speed < 0.3 && p.indoors < 0 && this.tip('gaze', ['Stand still where it is quiet, and you look up.', 'Bleib stehen, wo es ruhig ist, dann hebst du den Blick.'])) return;
     if (p.kit.bag.every((q) => q) && this.tip('full', ['Your bag is full. Tap it to drop what is not worth carrying.', 'Deine Tasche ist voll. Tippe sie an und lass liegen, was sich nicht lohnt.'])) return; void this.warned;
   }
   get missions() { return openQuests(this.save).map((q) => quest(q.id)); }
 }
+const SCENES: Record<'digger' | 'tide' | 'power', { soon: Tx; on: Tx; off?: Tx }> = {
+  digger: { soon: ['The excavator is starting up', 'Der Bagger läuft an'], on: ['It drowns out every step', 'Er übertönt jeden Schritt'], off: ['It is quiet again. Too quiet.', 'Es ist wieder still. Zu still.'] },
+  tide: { soon: ['The gulls have gone quiet', 'Die Möwen sind still geworden'], on: ['The sea is coming back', 'Das Meer kommt zurück'] },
+  power: { soon: ['Something hums in the wires', 'In den Leitungen summt etwas'], on: ['The power is back. The music draws them to the square.', 'Der Strom ist wieder da. Die Musik lockt sie zum Platz.'], off: ['Dark again', 'Wieder dunkel'] },
+};
 export const MAPS: Record<MapId, { name: Tx; text: Tx; risk: 1 | 2 | 3 }> = {
   restloch: { name: ['The Pit', 'Restloch'], text: ['An open-cast mine nobody filled in. Dust, long sight lines, and an excavator the size of a church.', 'Ein Tagebau, den niemand verfüllt hat. Staub, weite Sicht und ein Bagger so groß wie eine Kirche.'], risk: 1 },
   ebbe: { name: ['Ebb', 'Ebbe'], text: ['A harbour the sea walked out on. Fog over the mud, containers to hide between, steps you hear late.', 'Ein Hafen, aus dem das Meer weggegangen ist. Nebel über dem Schlick, Container als Deckung, Schritte, die man spät hört.'], risk: 2 },

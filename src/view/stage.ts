@@ -3,7 +3,7 @@ import { clamp, damp } from '../core/math';
 import type { Atmos } from './atmos';
 import { MAX_L, U, initShared, visTex } from './mat';
 
-export interface Light { x: number; y: number; z: number; r: number; c: [number, number, number]; dir?: [number, number, number]; cos?: number; /** blocked by walls as seen from the player */ occ?: boolean; pr?: number }
+export interface Light { x: number; y: number; z: number; r: number; c: [number, number, number]; dir?: [number, number, number]; cos?: number; /** blocked by walls as seen from the player */ occ?: boolean; pr?: number; /** lights without a glint on wet ground */ soft?: boolean }
 const FOV = 46;
 const QUAD = 'varying vec2 v; void main() { v = position.xy * 0.5 + 0.5; gl_Position = vec4(position.xy, 0.0, 1.0); }';
 
@@ -26,7 +26,7 @@ export class Stage {
     this.r.shadowMap.enabled = true; this.r.shadowMap.type = THREE.PCFShadowMap;
     this.scene.add(this.sun, this.sun.target, this.hemi, this.cam);
     this.sun.castShadow = true;
-    this.skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uFogCol: U.uFogCol, uSun: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uNoise: U.uNoise, uTime: U.uTime }, vertexShader: 'varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }', fragmentShader: 'varying vec3 d; uniform vec3 uFogCol, uSun, uSunC; uniform sampler2D uNoise; uniform float uTime; void main() { vec3 n = normalize(d); float h = max(0.0, n.y); vec2 q = n.xz / (h + 0.18); float c = texture2D(uNoise, q * 0.05 + uTime * 0.0012).r * 0.65 + texture2D(uNoise, q * 0.14 - uTime * 0.002).r * 0.35; vec3 col = mix(uFogCol, uFogCol * mix(0.45, 1.25, smoothstep(0.35, 0.7, c)), smoothstep(0.02, 0.3, h)); float s = max(0.0, dot(n, uSun)); col += uSunC * (pow(s, 6.0) * 0.10 + pow(s, 60.0) * 0.22) * (0.5 + c * 0.7); gl_FragColor = vec4(col, 1.0); }' });
+    this.skyM = new THREE.ShaderMaterial({ side: THREE.BackSide, depthWrite: false, uniforms: { uFogCol: U.uFogCol, uSun: { value: new THREE.Vector3() }, uSunC: { value: new THREE.Color() }, uNoise: U.uNoise, uTime: U.uTime }, vertexShader: 'varying vec3 d; void main() { d = position; vec4 p = projectionMatrix * mat4(mat3(viewMatrix)) * vec4(position, 1.0); gl_Position = p.xyww; }', fragmentShader: 'varying vec3 d; uniform vec3 uFogCol, uSun, uSunC; uniform sampler2D uNoise; uniform float uTime; void main() { vec3 n = normalize(d); float h = max(0.0, n.y); vec2 q = n.xz / (h + 0.18); float c = texture2D(uNoise, q * 0.05 + uTime * 0.0012).r * 0.65 + texture2D(uNoise, q * 0.14 - uTime * 0.002).r * 0.35; vec3 col = mix(uFogCol, uFogCol * mix(0.45, 1.25, smoothstep(0.35, 0.7, c)), smoothstep(0.02, 0.3, h)); float s = max(0.0, dot(n, uSun)); col += uSunC * (pow(s, 6.0) * 0.10 + pow(s, 60.0) * 0.22) * (0.5 + c * 0.7); col = mix(col, vec3(0.012, 0.010, 0.009), smoothstep(-0.38, -0.5, n.y)); gl_FragColor = vec4(col, 1.0); }' });
     this.sky = new THREE.Mesh(new THREE.SphereGeometry(200, 24, 12), this.skyM); this.sky.frustumCulled = false; this.sky.renderOrder = -10; this.scene.add(this.sky);
     const g = new THREE.BufferGeometry(); g.setAttribute('position', new THREE.Float32BufferAttribute([-1, -1, 0, 3, -1, 0, -1, 3, 0], 3));
     this.mBright = new THREE.ShaderMaterial({ depthTest: false, depthWrite: false, uniforms: { t: { value: null } }, vertexShader: QUAD, fragmentShader: 'varying vec2 v; uniform sampler2D t; void main() { vec3 c = texture2D(t, v).rgb; float l = max(c.r, max(c.g, c.b)); gl_FragColor = vec4(min(c, vec3(6.0)) * smoothstep(0.75, 1.5, l), 1.0); }' });
@@ -96,7 +96,7 @@ export class Stage {
     const L = this.lights, f = this.focus;
     L.sort((a, b) => (b.pr ?? 0) - Math.hypot(b.x - f.x, b.z - f.z) / 20 - ((a.pr ?? 0) - Math.hypot(a.x - f.x, a.z - f.z) / 20));
     const n = Math.min(MAX_L, L.length); U.uLn.value = n;
-    for (let i = 0; i < n; i++) { const l = L[i]; U.uLp.value[i].set(l.x, l.y, l.z, l.r); U.uLc.value[i].set(l.c[0], l.c[1], l.c[2], l.occ ? 1 : 0); U.uLd.value[i].set(l.dir?.[0] ?? 0, l.dir?.[1] ?? 0, l.dir?.[2] ?? 0, l.dir ? l.cos ?? 0.8 : -1); }
+    for (let i = 0; i < n; i++) { const l = L[i]; U.uLp.value[i].set(l.x, l.y, l.z, l.r); U.uLc.value[i].set(l.c[0], l.c[1], l.c[2], l.occ ? 1 : 0); U.uLd.value[i].set(l.dir?.[0] ?? 0, l.dir?.[1] ?? 0, l.dir?.[2] ?? 0, l.dir ? l.cos ?? 0.8 : l.soft ? -2 : -1); }
     L.length = 0;
     // shadow frustum follows, snapped to texels so that edges do not crawl
     const S = this.cine && this.cine.k > 0.4 ? 46 : 25, sc = this.sun.shadow.camera, tx = (S * 2) / this.sun.shadow.mapSize.x;
