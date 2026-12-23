@@ -1,6 +1,6 @@
 import { clamp } from '../core/math';
 
-/** Größe der spielbaren Karte (halbe Kantenlänge) und Rand für Kulisse. */
+/** Size of the playable map (half the edge length) and margin for scenery. */
 export const HALF = 100;
 export const MARGIN = 34;
 export const EXT = HALF + MARGIN;
@@ -13,7 +13,7 @@ export type Surf = 'stein' | 'metall' | 'holz' | 'laub';
 export interface Collider {
   box: boolean; x: number; z: number; hx: number; hz: number; c: number; s: number;
   y0: number; y1: number; mask: number; surf: Surf;
-  /** Hülle für das Raumgitter */
+  /** Bounds for the spatial grid */
   r: number; stamp: number; id: number;
 }
 export interface Hit { t: number; x: number; y: number; z: number; col: Collider | null; nx: number; nz: number }
@@ -27,11 +27,11 @@ export class World {
   private cells: Collider[][] = Array.from({ length: CN * CN }, () => []);
   private stamp = 0;
   blocked = new Uint8Array(NAV * NAV);
-  /** Abstand jeder Zelle zum nächsten Hindernis in Zellen (max. 6) */
+  /** Distance of each cell to the nearest obstacle, in cells (max. 6) */
   clear = new Uint8Array(NAV * NAV);
   water: { x: number; z: number; r: number; y: number }[] = [];
 
-  // ---- Gelände ------------------------------------------------------------
+  // ---- Terrain ------------------------------------------------------------
   setHeights(f: (x: number, z: number) => number) {
     for (let j = 0; j < GN; j++) for (let i = 0; i < GN; i++) this.heights[j * GN + i] = f(i - EXT, j - EXT);
   }
@@ -48,7 +48,7 @@ export class World {
     return 0;
   }
 
-  // ---- Kollision ----------------------------------------------------------
+  // ---- Collision ----------------------------------------------------------
   addBox(x: number, z: number, hx: number, hz: number, rot: number, y0: number, y1: number, mask: number, surf: Surf = 'stein') {
     return this.add({ box: true, x, z, hx, hz, c: Math.cos(rot), s: Math.sin(rot), y0, y1, mask, surf, r: Math.hypot(hx, hz), stamp: 0, id: 0 });
   }
@@ -85,8 +85,8 @@ export class World {
   }
   private tmp: Collider[] = [];
   /**
-   * Schiebt einen Kreis aus Hindernissen heraus und meldet, ob er angestoßen ist.
-   * Hindernisse, deren Oberkante unter `step` über den Füßen liegt, werden überstiegen.
+   * Pushes a circle out of obstacles and reports whether it touched one.
+   * Obstacles whose top is less than `step` above the feet are stepped over.
    */
   resolve(p: { x: number; z: number }, r: number, y: number, step: number, head = 1.7): Collider | null {
     let hit: Collider | null = null;
@@ -121,7 +121,7 @@ export class World {
     p.x = clamp(p.x, -lim, lim); p.z = clamp(p.z, -lim, lim);
     return hit;
   }
-  /** Strahl gegen ein Hindernis im Grundriss, liefert Eintritt t oder -1. */
+  /** Ray against an obstacle in plan view, returns the entry t or -1. */
   private rayCol(c: Collider, ox: number, oz: number, dx: number, dz: number, n: { nx: number; nz: number }) {
     const rx = ox - c.x, rz = oz - c.z;
     if (c.box) {
@@ -153,14 +153,14 @@ export class World {
     return t;
   }
   private rayStamp: Collider[] = [];
-  /** 3D-Strahl gegen Hindernisse und Gelände. t = 1 heißt freie Bahn. */
+  /** 3D ray against obstacles and terrain. t = 1 means a clear path. */
   ray(x0: number, y0: number, z0: number, x1: number, y1: number, z1: number, mask: number, ground = true): Hit {
     const dx = x1 - x0, dy = y1 - y0, dz = z1 - z0;
     const len = Math.hypot(dx, dz);
     const h: Hit = { t: 1, x: x1, y: y1, z: z1, col: null, nx: 0, nz: 0 };
     const n = { nx: 0, nz: 0 };
     const st = ++this.stamp;
-    // Gitterzellen entlang der Strecke absuchen
+    // search the grid cells along the way
     const steps = Math.max(1, Math.ceil(len / (CELL * 0.5)));
     let lastI = -1, lastJ = -1;
     this.rayStamp.length = 0;
@@ -180,7 +180,7 @@ export class World {
             const y = y0 + dy * t;
             if (y < c.y0) continue;
             if (y > c.y1) {
-              // von oben hinein? Nur bei steilen Strahlen wichtig
+              // entering from above? Only matters for steep rays
               if (dy >= 0) continue;
               const ty = (c.y1 - y0) / dy;
               if (ty > 1 || ty <= t || ty >= h.t) continue;
@@ -211,7 +211,7 @@ export class World {
     return this.ray(x0, y0, z0, x1, y1, z1, SIGHT).t >= 0.999;
   }
 
-  /** Sichtweite rundum: out[i] = Entfernung in Richtung i/n · 2π (yaw). */
+  /** Sight all around: out[i] = distance in direction i/n · 2π (yaw). */
   visibility(x: number, y: number, z: number, maxR: number, out: Float32Array) {
     const n = out.length, TA = Math.PI * 2;
     out.fill(maxR);
@@ -230,7 +230,7 @@ export class World {
         if (t >= 0 && t * maxR < out[i]) out[i] = t * maxR;
       }
     }
-    // Gelände: Kante verdeckt, was tiefer dahinter liegt
+    // terrain: an edge hides what lies lower behind it
     for (let i = 0; i < n; i += 2) {
       const an = (i / n) * TA, sx = Math.sin(an), sz = Math.cos(an);
       const lim = Math.min(maxR, Math.max(out[i], out[(i + 1) % n]));
@@ -246,7 +246,7 @@ export class World {
     }
   }
 
-  // ---- Wegfindung ---------------------------------------------------------
+  // ---- Path finding ---------------------------------------------------------
   bakeNav() {
     const p: Collider[] = [];
     for (let j = 0; j < NAV; j++) for (let i = 0; i < NAV; i++) {
@@ -275,7 +275,7 @@ export class World {
       }
     }
   }
-  /** Markiert den größten zusammenhängenden Bereich, in dem man überall hinkommt. */
+  /** Marks the largest connected area where every spot can be reached. */
   mainArea(): (x: number, z: number, r: number) => boolean {
     const lab = new Int32Array(NAV * NAV), size = [0];
     const st: number[] = [];
@@ -312,7 +312,7 @@ export class World {
     }
     return null;
   }
-  /** Gerade Strecke begehbar? */
+  /** Can the straight line be walked? */
   walkLine(x0: number, z0: number, x1: number, z1: number, clear = 1) {
     const d = Math.hypot(x1 - x0, z1 - z0), n = Math.ceil(d / 0.45);
     for (let k = 1; k < n; k++) if (!this.walkable(x0 + ((x1 - x0) * k) / n, z0 + ((z1 - z0) * k) / n, clear)) return false;
@@ -401,7 +401,7 @@ export class World {
     const pts: { x: number; z: number }[] = [];
     for (let k = best; k >= 0 && k !== S; k = this.from[k]) pts.push({ x: (k % NAV) - HALF + 0.5, z: ((k / NAV) | 0) - HALF + 0.5 });
     pts.reverse();
-    // Pfad glätten
+    // smooth the path
     const out: { x: number; z: number }[] = [];
     let cx = x0, cz = z0, i = 0;
     while (i < pts.length) {

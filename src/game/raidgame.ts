@@ -22,7 +22,7 @@ import { Input } from './input';
 
 export interface Outcome { R: Raid; loan: boolean; trail: Trail }
 /** Whether the first raids still go easy on the player. */
-export const easy = (s: Save) => s.raids < 2 && s.exits < 2;
+export const easy = (s: Save) => s.raids < 4 && s.exits < 2;
 
 /** One raid from the first frame of loading to the last fade. */
 export class RaidGame {

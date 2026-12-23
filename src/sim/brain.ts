@@ -119,7 +119,8 @@ export class Brain {
     const r = this.r;
     if (m.rel === 'friend' || m.rel === 'hostile') return;
     const calm = this.peace > R.time;
-    if (!m.met && d < 17) {
+    const grace = q.isPlayer && R.time < 60; // nobody picks a fight with the player in the first minute
+    if (!m.met && d < 17 && !grace) {
       m.met = true; m.since = R.time;
       const hostile = this.temper === 'jaeger' ? 0.95 : this.temper === 'camper' ? 1 : this.temper === 'profi' ? 0.3 : 0;
       if (this.rng.chance(calm ? hostile * 0.5 : hostile)) { R.speak(r, 'feind'); this.turn(R, q.id); return; }

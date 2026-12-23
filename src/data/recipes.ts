@@ -36,7 +36,7 @@ export const RECIPES: Recipe[] = [
   { out: 'visier', n: 1, lvl: 2, cost: { optik: 2, blech: 1 } },
   { out: 'trommel', n: 1, lvl: 2, cost: { blech: 4, getriebe: 2 } },
 ];
-/** Kosten, um eine Waffe eine Stufe zu verbessern. */
+/** Cost of raising a weapon by one level. */
 export const WEAPON_UP: Record<2 | 3, Record<string, number>> = {
   2: { blech: 3, getriebe: 2 }, 3: { blech: 6, getriebe: 4, t_walze: 1 },
 };

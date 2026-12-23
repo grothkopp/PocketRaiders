@@ -6,7 +6,7 @@ export type Cat = 'waffe' | 'munition' | 'schild' | 'rucksack' | 'medizin' | 'wu
 export interface WeaponDef {
   ammo: AmmoId; dmg: number; rate: number; mag: number; spread: number; range: number; pen: number;
   reload: number; noise: number; pellets?: number; auto: boolean; recoil: number; speed: number; move: number;
-  /** pro Patrone einzeln nachladen */
+  /** reloads one round at a time */
   single?: boolean; arc?: boolean;
 }
 export interface ItemDef {
@@ -21,7 +21,7 @@ const add = (id: string, name: Tx, cat: Cat, stack: number, value: number, rar: 
   I[id] = { id, name, cat, stack, value, rar, desc, ...x };
 };
 
-// ---- Waffen -------------------------------------------------------------
+// ---- Weapons ------------------------------------------------------------
 add('spatz', ['Sparrow', 'Spatz'], 'waffe', 1, 120, 0, ['Service pistol from the gatehouse. Quiet enough to wake only the neighbours.', 'Dienstpistole aus dem Pförtnerhaus. Leise genug, um nur die Nachbarn zu wecken.'],
   { w: { ammo: 'm_leicht', dmg: 15, rate: 5, mag: 12, spread: 2, range: 26, pen: 1, reload: 1.3, noise: 30, auto: false, recoil: 1.1, speed: 60, move: 1 } });
 add('ratsche', ['Ratchet', 'Ratsche'], 'waffe', 1, 320, 1, ['Submachine gun made of bicycle parts. Sounds like its name.', 'Maschinenpistole aus Fahrradteilen. Klingt wie ihr Name.'],
@@ -39,14 +39,14 @@ add('umspanner', ['Stepdown', 'Umspanner'], 'waffe', 1, 1250, 3, ['Arc thrower b
 add('hammer', ['Jackhammer', 'Presslufthammer'], 'waffe', 1, 1600, 4, ['Water-cooled machine gun. Whoever carries it is done sneaking.', 'Maschinengewehr mit Wassermantel. Wer es trägt, schleicht nicht mehr.'],
   { w: { ammo: 'm_schwer', dmg: 19, rate: 9.5, mag: 60, spread: 3.8, range: 36, pen: 4, reload: 4, noise: 60, auto: true, recoil: 0.65, speed: 72, move: 0.78 } });
 
-// ---- Munition -----------------------------------------------------------
+// ---- Ammunition ---------------------------------------------------------
 add('m_leicht', ['Light rounds', 'Leichte Patronen'], 'munition', 60, 2, 0, ['For Sparrow and Ratchet. Bounces off armour.', 'Für Spatz und Ratsche. Prallt an Panzerung ab.']);
 add('m_schwer', ['Heavy rounds', 'Schwere Patronen'], 'munition', 40, 4, 1, ['For Cardan, Longwood and Jackhammer.', 'Für Kardan, Langholz und Presslufthammer.']);
 add('m_schrot', ['Buckshot', 'Schrot'], 'munition', 24, 5, 0, ['For the Broom.', 'Für den Kehrbesen.']);
 add('m_bolzen', ['Bolts', 'Bolzen'], 'munition', 16, 9, 1, ['Sharpened roofing nails for the Carpenter.', 'Angeschliffene Dachnägel für den Zimmermann.']);
 add('m_zelle', ['Cells', 'Zellen'], 'munition', 80, 4, 2, ['They glow in the dark. For the Stepdown.', 'Glimmen im Dunkeln. Für den Umspanner.']);
 
-// ---- Schutz und Tragen --------------------------------------------------
+// ---- Shields and bags ---------------------------------------------------
 add('schild1', ['Light shield', 'Leichter Schild'], 'schild', 1, 180, 1, ['Absorbs 40 damage before it starts to hurt.', 'Fängt 40 Schaden ab, bevor es wehtut.'], { shield: 40 });
 add('schild2', ['Medium shield', 'Mittlerer Schild'], 'schild', 1, 480, 2, ['Absorbs 70 damage. Hums quietly.', 'Fängt 70 Schaden ab. Summt leise.'], { shield: 70 });
 add('schild3', ['Heavy shield', 'Schwerer Schild'], 'schild', 1, 1100, 3, ['Absorbs 105 damage. Not for long-distance runners.', 'Fängt 105 Schaden ab. Nichts für Langstreckenläufer.'], { shield: 105 });
@@ -54,7 +54,7 @@ add('sack1', ['Shoulder bag', 'Umhängetasche'], 'rucksack', 1, 90, 0, ['10 slot
 add('sack2', ['Hiking pack', 'Wanderrucksack'], 'rucksack', 1, 320, 1, ['15 slots.', '15 Fächer.'], { slots: 15 });
 add('sack3', ['Rescue frame', 'Bergetrage'], 'rucksack', 1, 850, 3, ['20 slots on a carrying frame of bicycle tubing.', '20 Fächer und ein Tragegestell aus Fahrradrohr.'], { slots: 20 });
 
-// ---- Verbrauch ----------------------------------------------------------
+// ---- Consumables --------------------------------------------------------
 add('verband', ['Bandage', 'Verband'], 'medizin', 5, 30, 0, ['Heals 30 health.', 'Heilt 30 Leben.'], { heal: 30, useTime: 2.2 });
 add('kasten', ['First aid box', 'Verbandkasten'], 'medizin', 2, 130, 2, ['Heals 80 health. DIN 13164, expired.', 'Heilt 80 Leben. DIN 13164, abgelaufen.'], { heal: 80, useTime: 4 });
 add('spritze', ['Adrenaline', 'Adrenalin'], 'medizin', 3, 160, 2, ['Heals 35 health at once and fills your stamina. Gets you back on your feet once when you are down.', 'Heilt sofort 35 Leben und füllt die Ausdauer. Bringt dich einmal wieder auf die Beine, wenn du am Boden liegst.'], { heal: 35, useTime: 0.7 });
@@ -66,13 +66,13 @@ add('koeder', ['Wind-up alarm', 'Aufziehwecker'], 'wurf', 4, 40, 0, ['Rings for 
 add('mine', ['Tread mine', 'Trittmine'], 'wurf', 3, 110, 2, ['Lies down quietly. A Roller is bound to find it.', 'Legt sich still auf den Boden. Eine Walze findet sie bestimmt.']);
 add('schluessel', ['Hatch key', 'Notschlüssel'], 'werkzeug', 2, 260, 3, ['Opens an emergency hatch. No signal, no waiting.', 'Öffnet einen Notschacht. Kein Signal, kein Warten.']);
 
-// ---- Anbauteile ---------------------------------------------------------
+// ---- Attachments --------------------------------------------------------
 add('daempfer', ['Silencer', 'Dämpfer'], 'anbau', 1, 260, 2, ['Shots carry less than half as far.', 'Schüsse tragen nur noch halb so weit.'], { mod: { noise: 0.45 } });
 add('visier', ['Binocular sight', 'Fernglasvisier'], 'anbau', 1, 240, 2, ['More view and reach while aiming.', 'Mehr Weitsicht und Reichweite beim Zielen.'], { mod: { range: 1.3, spread: 0.85 } });
 add('trommel', ['Large magazine', 'Großes Magazin'], 'anbau', 1, 220, 2, ['Forty percent more rounds.', 'Vierzig Prozent mehr Schuss.'], { mod: { mag: 1.4 } });
 add('griff', ['Foregrip', 'Vordergriff'], 'anbau', 1, 190, 1, ['Less recoil, tighter spread.', 'Weniger Rückstoß, engere Streuung.'], { mod: { recoil: 0.65, spread: 0.8 } });
 
-// ---- Material -----------------------------------------------------------
+// ---- Materials ----------------------------------------------------------
 add('schrott', ['Scrap', 'Schrott'], 'material', 20, 5, 0, ['Lies everywhere. Still always runs short.', 'Liegt überall. Wird trotzdem immer knapp.']);
 add('draht', ['Copper wire', 'Kupferdraht'], 'material', 20, 8, 0, ['Pulled out of a wall.', 'Aus der Wand gezogen.']);
 add('stoff', ['Fabric', 'Stoff'], 'material', 20, 6, 0, ['Curtains, tarps, half a stage drape.', 'Gardinen, Planen, ein halber Vorhang.']);
@@ -82,7 +82,7 @@ add('getriebe', ['Gears', 'Getriebe'], 'material', 10, 26, 1, ['Still turning.',
 add('elektronik', ['Electronics', 'Elektronik'], 'material', 10, 30, 1, ['Circuit boards with hand-soldered spots.', 'Platinen mit handgelöteten Stellen.']);
 add('akku', ['Battery', 'Akku'], 'material', 5, 55, 2, ['Remaining charge 41 percent.', 'Restladung 41 Prozent.']);
 add('optik', ['Lens', 'Linse'], 'material', 5, 60, 2, ['Not a scratch. Rare these days.', 'Ohne Kratzer. Selten geworden.']);
-// ---- Maschinenteile -----------------------------------------------------
+// ---- Machine parts ------------------------------------------------------
 add('t_melder', ['Spotter eye', 'Melderauge'], 'teil', 5, 70, 1, ['Still twitches when you walk past it.', 'Zuckt noch, wenn man daran vorbeigeht.']);
 add('t_nieter', ['Riveter nozzle', 'Nieterdüse'], 'teil', 5, 110, 2, ['Bent, but tight.', 'Verbogen, aber dicht.']);
 add('t_assel', ['Pillbug shell', 'Asselpanzer'], 'teil', 5, 60, 1, ['Curls up when warm.', 'Rollt sich bei Wärme zusammen.']);
@@ -91,7 +91,7 @@ add('t_posten', ['Sentry chip', 'Postenchip'], 'teil', 5, 120, 2, ['Still counti
 add('t_brenner', ['Burner valve', 'Brennerventil'], 'teil', 5, 190, 2, ['Better not drop it.', 'Am besten nicht fallen lassen.']);
 add('t_steiger', ['Foreman core', 'Steigerkern'], 'teil', 3, 620, 3, ['Warm. Heavier than it looks.', 'Warm. Schwerer als er aussieht.']);
 add('t_ober', ['Heart of the Overman', 'Herz des Obersteigers'], 'teil', 1, 4200, 4, ['It beats. Slowly, but it beats.', 'Schlägt. Langsam, aber es schlägt.']);
-// ---- Wertsachen ---------------------------------------------------------
+// ---- Valuables ----------------------------------------------------------
 add('zwerg', ['Garden gnome', 'Gartenzwerg'], 'wertsache', 1, 90, 1, ['With wheelbarrow. People on Level 4 fight over these.', 'Mit Schubkarre. In Sohle 4 streitet man sich um so etwas.']);
 add('kassette', ['Mixtape', 'Mixkassette'], 'wertsache', 3, 55, 0, ['Labelled “Baltic Sea 94, side B”.', 'Beschriftet mit „Ostsee 94, Seite B“.']);
 add('thermos', ['Thermos flask', 'Thermoskanne'], 'wertsache', 1, 70, 0, ['Still tight. Do not check the contents.', 'Hält noch dicht. Inhalt lieber nicht prüfen.']);
@@ -117,7 +117,7 @@ export const CAT_NAME: Record<Cat, Tx> = {
 };
 
 export interface WStats extends WeaponDef { scoped: boolean; silenced: boolean }
-/** Wirksame Werte einer Waffe mit Stufe und Anbauteilen. */
+/** Effective values of a weapon with its level and attachments. */
 export function weaponStats(s: Stack): WStats {
   const b = item(s.id).w!;
   const r: WStats = { ...b, scoped: false, silenced: false };

@@ -104,7 +104,7 @@ export class Stage {
     const px = Math.round(this.look.x / tx) * tx, pz = Math.round((this.look.z - 3) / tx) * tx;
     this.sun.target.position.set(px, playerY, pz); this.sun.position.set(px, playerY, pz).addScaledVector(this.sunDir, 85); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
     visTex.needsUpdate = true;
-    R.info.reset();
+    R.info.reset(); if (this.quality === 0 && !this.cine && (this.odd = !this.odd) && this.sun.shadow.map) R.shadowMap.autoUpdate = false; // low quality: shadows every other frame
     R.setRenderTarget(this.rt); R.render(this.scene, this.cam);
     const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.tri.material = m; R.setRenderTarget(to); R.render(this.fs, this.fsCam); };
     R.shadowMap.autoUpdate = false;
@@ -116,15 +116,20 @@ export class Stage {
     R.shadowMap.autoUpdate = true;
     this.adapt(dt);
   }
+  private odd = false; private capped = false; private drops = 0; private dropMs = 0;
   /** Lowers the resolution when frames take too long, raises it again carefully. */
   private adapt(dt: number) {
     if (!this.auto || dt <= 0 || dt > 0.25) return;
     this.frameMs = damp(this.frameMs, dt * 1000, 1.5, dt); this.slowT += dt;
     if (this.slowT < 2.5) return;
+    // Phones in power saving mode run at a fixed 30 frames. Fewer pixels do not help there, so give them back.
+    if (this.capped) { if (this.frameMs < 36.5) { this.slowT = 0; return; } this.capped = false; this.drops = 0; }
+    if (this.drops === 0) this.dropMs = this.frameMs;
+    if (this.drops >= 3 && this.frameMs > 31 && this.frameMs < 35.5 && Math.abs(this.frameMs - this.dropMs) < 1.5) { this.capped = true; this.scale = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68; this.resize(this.w, this.h, true); this.slowT = 0; return; }
     if (this.frameMs > 27 && this.scale <= 0.46 && this.quality > 0) { this.setQuality(0); this.slowT = 0; return; }
     const base = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68;
     let s = this.scale;
-    if (this.frameMs > 21.5) s = Math.max(0.45, s * 0.86); else if (this.frameMs < 17.4 && s < base) s = Math.min(base, s * 1.05);
+    if (this.frameMs > 21.5) { s = Math.max(0.45, s * 0.86); this.drops++; } else if (this.frameMs < 17.4 && s < base) s = Math.min(base, s * 1.05);
     if (Math.abs(s - this.scale) > 0.012) { this.scale = clamp(s, 0.45, 1); this.resize(this.w, this.h, true); this.slowT = s < base ? 0 : 1; } else this.slowT = 1.5;
   }
   get ms() { return this.frameMs; }

@@ -1,6 +1,6 @@
 import { getLang } from '../core/i18n';
 
-/** Ortsnamen stehen in den Karten auf Deutsch; hier die englische Fassung. */
+/** Place names are German in the maps; this is the English version. */
 const EN: Record<string, string> = {
   'Bagger 293': 'Excavator 293', 'Altenrode': 'Altenrode', 'Gasthof Zur Linde': 'Linden Inn', 'Kirche': 'Church', 'Kohlebunker': 'Coal Bunker',
   'Tagesanlagen': 'Pithead', 'Kaue': 'Washhouse', 'Pförtner': 'Gatehouse', 'Werkstatt': 'Workshop', 'Kühlturm': 'Cooling Tower', 'Grubensohle': 'Pit Floor',
