@@ -49,7 +49,7 @@ export class GameView {
   dispose() {
     for (const v of this.raiders.values()) v.dispose(); for (const v of this.machines.values()) v.dispose();
     for (const m of this.nades.values()) m.removeFromParent(); for (const g of this.nadeGeo.values()) g.dispose();
-    this.fx.group.removeFromParent(); this.world.dispose();
+    this.fx.group.traverse((o) => (o as THREE.Mesh).geometry?.dispose()); this.fx.group.removeFromParent(); this.world.dispose();
   }
   private syncActors() {
     const R = this.R, S = this.stage.scene;
