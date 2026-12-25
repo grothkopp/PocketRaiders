@@ -15,14 +15,14 @@ export const PALS: Record<MapId, Pal> = {
 };
 const BASE: Record<MapId, Atmos> = {
   // low evening sun through coal dust
-  restloch: { sun: [-0.76, 0.43, 0.3], sunCol: 0xffb272, sunI: 4.3, sky: 0x74849c, ground: 0x43392f, hemiI: 1.55, fog: 0x7d5f45, near: 14, far: 46, hFog: -9.5, hK: 0.035, dust: 0x7c6040, dustA: 0.42, wet: 0, wind: 1, rain: 0, motes: 1, moteCol: 0xd8a878,
-    sat: 0.85, con: 1.14, lift: [0.001, 0.003, 0.011], gain: [1.04, 0.99, 0.93], exp: 1.12, dark: 0.15, dirt: 0x6f6353, dirt2: 0x4b433a, grass: 0x5e573f, rock: 0x6a6056, asphalt: 0x3d3a36, grassN: 1, grassK: 0.8 },
+  restloch: { sun: [-0.76, 0.43, 0.3], sunCol: 0xffc791, sunI: 4.5, sky: 0x7e93b4, ground: 0x433d36, hemiI: 1.75, fog: 0x7d5f45, near: 14, far: 46, hFog: -9.5, hK: 0.035, dust: 0x7c6040, dustA: 0.42, wet: 0, wind: 1, rain: 0, motes: 1, moteCol: 0xd8a878,
+    sat: 0.9, con: 1.14, lift: [0.001, 0.003, 0.010], gain: [1.02, 1.0, 0.95], exp: 1.12, dark: 0.15, dirt: 0x6f6353, dirt2: 0x4b433a, grass: 0x5a5a3a, rock: 0x6a6056, asphalt: 0x3d3a36, grassN: 1, grassK: 0.8 },
   // cold sea fog without a sea
-  ebbe: { sun: [0.4, 0.74, 0.5], sunCol: 0xe6e2d2, sunI: 2.3, sky: 0x93a5ab, ground: 0x4a4b46, hemiI: 1.75, fog: 0x76868a, near: 11, far: 38, hFog: -4.6, hK: 0.13, dust: 0x6d7064, dustA: 0.25, wet: 0.65, wind: 1.4, rain: 0, motes: 0.4, moteCol: 0xc8d4d2,
-    sat: 0.78, con: 1.1, lift: [0.0, 0.004, 0.007], gain: [0.98, 1.0, 1.01], exp: 0.98, dark: 0.2, dirt: 0x686459, dirt2: 0x45443f, grass: 0x4e523d, rock: 0x62635e, asphalt: 0x4a4e4e, grassN: 0.55, grassK: 0.45 },
+  ebbe: { sun: [0.4, 0.74, 0.5], sunCol: 0xf0e6cc, sunI: 3.1, sky: 0x93a5ab, ground: 0x4a4b46, hemiI: 1.75, fog: 0x76868a, near: 11, far: 38, hFog: -4.6, hK: 0.13, dust: 0x6d7064, dustA: 0.25, wet: 0.65, wind: 1.4, rain: 0, motes: 0.4, moteCol: 0xc8d4d2,
+    sat: 0.86, con: 1.13, lift: [0.0, 0.004, 0.007], gain: [0.98, 1.0, 1.01], exp: 0.98, dark: 0.2, dirt: 0x686459, dirt2: 0x45443f, grass: 0x4e523d, rock: 0x62635e, asphalt: 0x4a4e4e, grassN: 0.55, grassK: 0.45 },
   // rain at the end of dusk, a few lamps still on
-  siedlung: { sun: [0.55, 0.7, -0.42], sunCol: 0xa9bde0, sunI: 1.9, sky: 0x64748c, ground: 0x34363a, hemiI: 1.9, fog: 0x2a3440, near: 11, far: 38, hFog: -1.5, hK: 0.08, dust: 0x3c4040, dustA: 0.2, wet: 1, wind: 1.6, rain: 1, motes: 0, moteCol: 0x8899aa,
-    sat: 0.8, con: 1.12, lift: [0.0, 0.003, 0.012], gain: [0.97, 1.0, 1.05], exp: 1.5, dark: 0.65, dirt: 0x5a564b, dirt2: 0x3c3a35, grass: 0x4b4f38, rock: 0x5c5d5a, asphalt: 0x3a3c3e, grassN: 0.9, grassK: 0.7 },
+  siedlung: { sun: [0.55, 0.7, -0.42], sunCol: 0xb4c4e0, sunI: 2.5, sky: 0x6d7c92, ground: 0x3a3c3e, hemiI: 2.4, fog: 0x2a3440, near: 11, far: 38, hFog: -1.5, hK: 0.08, dust: 0x3c4040, dustA: 0.2, wet: 1, wind: 1.6, rain: 1, motes: 0, moteCol: 0x8899aa,
+    sat: 0.8, con: 1.12, lift: [0.0, 0.003, 0.012], gain: [0.98, 1.0, 1.04], exp: 1.75, dark: 0.65, dirt: 0x5a564b, dirt2: 0x3c3a35, grass: 0x4b4f38, rock: 0x5c5d5a, asphalt: 0x3a3c3e, grassN: 0.9, grassK: 0.7 },
 };
 export function atmos(map: MapId, cond: CondId): Atmos {
   const a = { ...BASE[map] };

@@ -1,7 +1,7 @@
 import * as THREE from 'three';
 import { clamp, damp } from '../core/math';
 import type { Atmos } from './atmos';
-import { MAX_L, U, initShared, visTex } from './mat';
+import { MAX_L, U, initShared } from './mat';
 
 export interface Light { x: number; y: number; z: number; r: number; c: [number, number, number]; dir?: [number, number, number]; cos?: number; /** blocked by walls as seen from the player */ occ?: boolean; pr?: number; /** lights without a glint on wet ground */ soft?: boolean }
 const FOV = 46;
@@ -49,10 +49,10 @@ export class Stage {
   }
   get post() { return this.mFinal.uniforms; }
   setQuality(q: number) {
-    this.quality = q; this.bloom = q > 0;
+    this.quality = q; this.bloom = q > 0; U.uDetail.value = q > 0 ? 1 : 0;
     this.sun.shadow.map?.dispose(); (this.sun.shadow as any).map = null;
     const s = q > 1 ? 2048 : q > 0 ? 1536 : 1024; this.sun.shadow.mapSize.set(s, s);
-    this.scale = q > 1 ? 1 : q > 0 ? 0.85 : 0.68; this.resize(this.w, this.h, true);
+    this.scale = q > 1 ? 1 : q > 0 ? 0.8 : 0.68; this.resize(this.w, this.h, true);
   }
   resize(w: number, h: number, force = false) {
     if (!force && w === this.w && h === this.h) return;
@@ -71,7 +71,7 @@ export class Stage {
     U.uFogCol.value.set(a.fog); U.uFog.value.set(a.near, a.far, a.hFog, a.hK); U.uDust.value.set(a.dust); U.uDustA.value = a.dustA; U.uWet.value = a.wet; U.uWind.value = a.wind;
     const p = this.post; p.uSat.value = a.sat; p.uCon.value = a.con; p.uLift.value.set(...a.lift); p.uGain.value.set(...a.gain); p.uExp.value = a.exp * 1.45;
     this.skyM.uniforms.uSun.value.copy(this.sunDir); this.skyM.uniforms.uSunC.value.set(a.sunCol).multiplyScalar(Math.min(3, a.sunI));
-    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.05; this.sun.shadow.intensity = 0.95;
+    this.sun.shadow.bias = -0.0006; this.sun.shadow.normalBias = 0.1; this.sun.shadow.radius = 1.4; this.sun.shadow.intensity = 0.95;
   }
   light(l: Light) { this.lights.push(l); }
   /** Screen position in CSS pixels, z < 1 when in front of the camera. */
@@ -103,7 +103,6 @@ export class Stage {
     if (sc.right !== S) { sc.left = sc.bottom = -S; sc.right = sc.top = S; sc.near = 1; sc.far = 170; sc.updateProjectionMatrix(); }
     const px = Math.round(this.look.x / tx) * tx, pz = Math.round((this.look.z - 3) / tx) * tx;
     this.sun.target.position.set(px, playerY, pz); this.sun.position.set(px, playerY, pz).addScaledVector(this.sunDir, 85); this.sun.target.updateMatrixWorld(); this.sun.updateMatrixWorld();
-    visTex.needsUpdate = true;
     R.info.reset(); if (this.quality === 0 && !this.cine && (this.odd = !this.odd) && this.sun.shadow.map) R.shadowMap.autoUpdate = false; // low quality: shadows every other frame
     R.setRenderTarget(this.rt); R.render(this.scene, this.cam);
     const pass = (m: THREE.ShaderMaterial, to: THREE.WebGLRenderTarget | null) => { this.tri.material = m; R.setRenderTarget(to); R.render(this.fs, this.fsCam); };
@@ -125,9 +124,9 @@ export class Stage {
     // Phones in power saving mode run at a fixed 30 frames. Fewer pixels do not help there, so give them back.
     if (this.capped) { if (this.frameMs < 36.5) { this.slowT = 0; return; } this.capped = false; this.drops = 0; }
     if (this.drops === 0) this.dropMs = this.frameMs;
-    if (this.drops >= 3 && this.frameMs > 31 && this.frameMs < 35.5 && Math.abs(this.frameMs - this.dropMs) < 1.5) { this.capped = true; this.scale = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68; this.resize(this.w, this.h, true); this.slowT = 0; return; }
+    if (this.drops >= 3 && this.frameMs > 31 && this.frameMs < 35.5 && Math.abs(this.frameMs - this.dropMs) < 1.5) { this.capped = true; this.scale = this.quality > 1 ? 1 : this.quality > 0 ? 0.8 : 0.68; this.resize(this.w, this.h, true); this.slowT = 0; return; }
     if (this.frameMs > 27 && this.scale <= 0.46 && this.quality > 0) { this.setQuality(0); this.slowT = 0; return; }
-    const base = this.quality > 1 ? 1 : this.quality > 0 ? 0.85 : 0.68;
+    const base = this.quality > 1 ? 1 : this.quality > 0 ? 0.8 : 0.68;
     let s = this.scale;
     if (this.frameMs > 21.5) { s = Math.max(0.45, s * 0.86); this.drops++; } else if (this.frameMs < 17.4 && s < base) s = Math.min(base, s * 1.05);
     if (Math.abs(s - this.scale) > 0.012) { this.scale = clamp(s, 0.45, 1); this.resize(this.w, this.h, true); this.slowT = s < base ? 0 : 1; } else this.slowT = 1.5;
