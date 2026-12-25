@@ -2,7 +2,8 @@ import { Rng, clamp, clamp01, damp, dampA, lerp, smooth, wrapA, yawOf } from '..
 import { AI_KITS } from '../data/kits';
 import { item, type Stack } from '../data/items';
 import { MACHINES, type MType } from '../data/machines';
-import { rollLoot } from '../data/loot';
+import { armed, rollLoot } from '../data/loot';
+import { EASE, type Ease, type EaseDef } from '../data/ease';
 import { NAMES, LINES, type LineKey } from '../data/lines';
 import { drowned, floodlit, setup, stepHappenings, type Flock, type Found, type Scene } from './happenings';
 import { count, items, mk, put, take } from './inv';
@@ -20,12 +21,12 @@ export const CONDS: Record<CondId, Conditions> = {
   nacht: { id: 'nacht', sight: 0.8, hear: 1.1, rich: 1.45, dark: 0.85 },
   sturm: { id: 'sturm', sight: 0.72, hear: 0.6, rich: 1.2, dark: 0.4 },
 };
-export interface RaidOpts { map: MapId; cond: CondId; seed: number; kit: Kit; rep: number; canary: number; duration?: number; raiders?: number; easy?: boolean; /** letters that may be found up there */ letters?: string[]; /** the player knows what the Overman is waiting for */ knows?: boolean }
+export interface RaidOpts { map: MapId; cond: CondId; seed: number; kit: Kit; rep: number; canary: number; duration?: number; raiders?: number; /** how forgiving the raid is, hard when left out */ ease?: Ease; /** letters that may be found up there */ letters?: string[]; /** the player knows what the Overman is waiting for */ knows?: boolean }
 export type RaidEnd = { how: 'lift' | 'hatch' | 'dead' | 'late'; by: string; where: string } | null;
-export interface Prompt { kind: 'loot' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter'; ref: any; dur: number; blocked?: string }
+export interface Prompt { kind: 'loot' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter' | 'shake' | 'up'; ref: any; dur: number; blocked?: string }
 
 export class Raid {
-  map: GameMap; w: World; rng: Rng; cond: Conditions;
+  map: GameMap; w: World; rng: Rng; cond: Conditions; /** how forgiving this raid is */ E: EaseDef;
   time = 0; duration: number;
   player: Raider;
   raiders: Raider[] = []; brains = new Map<number, Brain>(); machines: Machine[] = [];
@@ -40,7 +41,7 @@ export class Raid {
   colTmp: Collider[] = []; scene!: Scene; flocks: Flock[] = []; letters: Found[] = []; read: string[] = [];
 
   constructor(public o: RaidOpts) {
-    this.map = buildMap(o.map); this.w = this.map.world; this.rng = new Rng(o.seed); this.cond = CONDS[o.cond];
+    this.map = buildMap(o.map); this.w = this.map.world; this.rng = new Rng(o.seed); this.cond = CONDS[o.cond]; const E = (this.E = EASE[o.ease ?? 0]);
     this.duration = o.duration ?? 720; this.rep = o.rep;
     const r = this.rng, m = this.map;
     for (const l of m.loot) {
@@ -55,30 +56,30 @@ export class Raid {
     }
     const D = this.duration, order = r.shuffle(m.exits.filter((e) => !e.hatch).map((_, i) => i));
     let k = 0;
-    for (const e of m.exits) this.exits.push({ spot: e, state: 'idle', t: 0, by: 0, closeAt: e.hatch ? D * 0.98 : [D * 0.55, D * 0.75, D, D][order[k++]] });
+    for (const e of m.exits) this.exits.push({ spot: e, state: 'idle', t: 0, by: 0, closeAt: e.hatch ? D * 0.98 : D * E.closes[order[k++]] });
 
     // the player starts away from the lifts, everybody else away from the player
     const lift = (q: { x: number; z: number }) => Math.min(...m.exits.map((e) => Math.hypot(q.x - e.x, q.z - e.z)));
     const spawns = r.shuffle([...m.spawns]), s0 = spawns.find((q) => lift(q) > 36) ?? [...spawns].sort((a, b) => lift(b) - lift(a))[0], far = (q: { x: number; z: number }) => +(Math.hypot(q.x - s0.x, q.z - s0.z) > 62); spawns.sort((a, b) => (a === s0 ? -1 : b === s0 ? 1 : far(b) - far(a)));
     const pl = (this.player = new Raider('', true));
-    pl.equip(o.kit); pl.canaryLvl = o.canary;
-    this.placeRaider(pl, s0);
+    pl.equip(o.kit); pl.canaryLvl = o.canary; pl.ups = E.ups;
+    this.placeRaider(pl, s0); this.kindness();
     for (const s of m.machines) {
-      const n = s.type === 'assel' ? r.int(2, 3) : 1;
-      let p = s.p * (o.easy ? 0.75 : 1);
+      const n = s.type === 'assel' ? (o.ease ? r.int(1, 2) : r.int(2, 3)) : 1;
+      let p = s.p * E.machines * (s.type === 'steiger' || s.type === 'brenner' ? E.big : 1);
       if (o.cond === 'nacht') p = Math.min(1, p * 1.2);
-      if (!r.chance(p) || Math.hypot(s.x - s0.x, s.z - s0.z) < (o.easy ? 34 : 26)) continue; // nobody drops in next to a machine
+      if (!r.chance(p) || Math.hypot(s.x - s0.x, s.z - s0.z) < E.start) continue; // nobody drops in next to a machine
       for (let i = 0; i < n; i++) this.addMachine(s.type as MType, s.x + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.z + (n > 1 ? r.range(-s.r, s.r) * 0.6 : 0), s.r);
     }
-    const nR = o.raiders ?? (o.easy ? 3 : 5);
+    const nR = o.raiders ?? E.raiders;
     let si = 1;
     for (let i = 0; i < nR; i++, si++) {
       if (!spawns[si]) break;
       this.addBot(spawns[si]);
-      if (i === 1 && !o.easy && r.chance(0.6)) this.addDuo(spawns[si]);
+      if (i === 1 && !o.ease && r.chance(0.6)) this.addDuo(spawns[si]);
     }
     this.lateT = r.range(35, 70);
-    this.giantAt = D * (o.cond === 'nacht' ? 0.2 : 0.42) * r.range(0.8, 1.2);
+    this.giantAt = D * (o.cond === 'nacht' ? 0.2 : 0.42) * r.range(0.8, 1.2) * (o.ease ? 1.3 : 1);
     for (const q of this.machines) partsUpdate(this, q, 0);
     setup(this, o.letters ?? []);
   }
@@ -86,6 +87,14 @@ export class Raid {
   lure(m: Machine, x: number, z: number) { hearMachine(this, m, x, z, 0.6, 'lure', 0); }
 
   // ---- Setup ---------------------------------------------------------------
+  /** Outside of the hard shift the place is a little on the player's side: found rounds tend to fit, and one weapon waits close by. */
+  private kindness() {
+    const p = this.player, r = this.rng, E = this.E, own = p.kit.weapons.flatMap((w) => (w ? [item(w.id).w!.ammo] : []));
+    if (own.length && E.fit) for (const b of this.boxes) for (const s of b.items) if (s && item(s.id).cat === 'munition' && !own.includes(s.id as typeof own[0]) && r.chance(E.fit)) { const id = r.pick(own); s.n = Math.max(1, Math.round((s.n * item(id).stack) / item(s.id).stack)); s.id = id; }
+    if (!E.gift) return;
+    const near = this.boxes.filter((b) => b.type !== 'medi' && b.type !== 'technik' && Math.hypot(b.x - p.x, b.z - p.z) > 5).sort((a, b) => Math.hypot(a.x - p.x, a.z - p.z) - Math.hypot(b.x - p.x, b.z - p.z))[0];
+    if (near) near.items = [...near.items.slice(0, 2), ...armed(2, r)];
+  }
   private placeRaider(q: Raider, s: { x: number; z: number }) {
     const f = this.w.nearestFree(s.x, s.z, 1) ?? s;
     q.x = f.x; q.z = f.z; q.y = this.w.h(q.x, q.z); q.yaw = q.moveYaw = yawOf(-q.x, -q.z);
@@ -96,7 +105,7 @@ export class Raid {
     const r = this.rng;
     if (!this.names.length) this.names = r.shuffle([...NAMES]);
     const q = new Raider(this.names.pop()!, false, r.int(0, 7));
-    q.equip(AI_KITS(r, temper, this.o.easy ? 0 : 1));
+    q.equip(AI_KITS(r, temper, this.o.ease === 2 ? 0 : 1));
     q.voice = r.next();
     this.placeRaider(q, s);
     this.brains.set(q.id, new Brain(q, temper, r, this.time));
@@ -104,7 +113,7 @@ export class Raid {
   }
   private addBot(s: { x: number; z: number }) {
     // A good reputation brings friendlier company
-    const g = clamp(this.rep / 100, -1, 1), e = this.o.easy ? 0.4 : 1;
+    const g = clamp(this.rep / 100, -1, 1), e = this.E.hostile;
     const t = this.rng.weighted<Temper>([['jaeger', (2.4 - g * 1.5) * e], ['opportunist', 1.7 - g * 0.8], ['camper', (1 - g * 0.5) * e], ['profi', 2], ['scheu', 1.7], ['freund', 2 + g * 1.7]]);
     return this.bot(s, t);
   }
@@ -184,14 +193,14 @@ export class Raid {
     if (t > this.lateT) { // latecomers arrive in a running raid
       this.lateT = t < D * 0.72 ? t + this.rng.range(35, 75) : 1e9;
       const far = this.map.spawns.filter((s) => this.raiders.every((q) => Math.hypot(q.x - s.x, q.z - s.z) > 42));
-      if (far.length && this.raiders.filter((q) => !q.dead && !q.gone).length < (this.o.easy ? 5 : 7) && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
+      if (far.length && this.raiders.filter((q) => !q.dead && !q.gone).length < this.E.people && this.o.raiders === undefined) this.addBot(this.rng.pick(far));
     }
     if (t > this.waveT) { // reinforcements from the edge
-      this.waveT = t + this.rng.range(80, 120);
+      this.waveT = t + this.rng.range(80, 120) * this.E.wave;
       const p = this.player, far = this.map.spawns.filter((s) => Math.hypot(p.x - s.x, p.z - s.z) > 45);
-      if (far.length && this.machines.filter((m) => !m.dead && m.type !== 'assel' && m.type !== 'posten').length < 17) {
+      if (far.length && this.machines.filter((m) => !m.dead && m.type !== 'assel' && m.type !== 'posten').length < this.E.crowd) {
         const s = this.rng.pick(far), poi = this.rng.pick(this.map.pois);
-        const m = this.addMachine(this.rng.weighted<MType>([['nieter', 4], ['walze', 3], ['melder', 3], ['brenner', 1.6], ['steiger', t > D * 0.5 ? 1 : 0]]), s.x, s.z, 18);
+        const m = this.addMachine(this.rng.weighted<MType>([['nieter', 4], ['walze', 3], ['melder', 3], ['brenner', 1.6], ['steiger', t > D * 0.5 ? this.E.big : 0]]), s.x, s.z, 18);
         m.home.x = poi.x; m.home.z = poi.z;
       }
     }
@@ -234,6 +243,7 @@ export class Raid {
     const w = this.w, t = this.time;
     q.cool -= dt; q.rollCd -= dt; q.swapT -= dt; q.throwCd -= dt; q.fistCd -= dt; q.slowT -= dt;
     q.bloom = Math.max(0, q.bloom - dt * 5);
+    if (q.isPlayer && this.E.regen && !q.downed && q.hp < q.maxHp && t - q.lastHurt > 6 && q.cold <= 0) q.hp = Math.min(q.maxHp, q.hp + this.E.regen * dt); // catching one's breath
     if (q.downed) {
       q.bleed -= dt * (this.brains.has(q.id) ? 1.4 : 1);
       if (q.bleed <= 0) { this.killRaider(q, q.lastHurtBy, 'bleed'); return; }
@@ -245,15 +255,15 @@ export class Raid {
     q.aiming = c.aim !== null && q.rollT <= 0 && !q.downed;
     q.crouch = c.crouch && q.rollT <= 0;
     q.sprinting = c.sprint && !q.crouch && !q.aiming && mag > 0.5 && q.stam > 1 && !q.downed && !q.act;
-    if (q.act && (c.roll || (c.fire && q.act.kind !== 'reload') || (mag > 0.35 && q.act.kind !== 'use' && q.act.kind !== 'reload'))) { this.ev('cancel', q.x, q.y, q.z, { id: q.id }); q.act = null; }
+    if (q.act && (c.roll || (c.fire && q.act.kind !== 'reload') || (mag > 0.35 && q.act.kind !== 'use' && q.act.kind !== 'up' && q.act.kind !== 'reload'))) { this.ev('cancel', q.x, q.y, q.z, { id: q.id }); q.act = null; }
     if (mag > 0.3) q.openBox = null;
+    if (q.latched) this.struggle(q, c, mag, dt);
     // roll, which also vaults low cover
     if (c.roll && q.rollCd <= 0 && q.stam >= 22 && !q.downed) {
       const yaw = mag > 0.2 ? yawOf(c.mx, c.mz) : q.yaw;
       q.rollT = 0.46; q.rollCd = 0.75; q.rollX = Math.sin(yaw); q.rollZ = Math.cos(yaw); q.stam -= 24; q.moveYaw = yaw; q.burnT = Math.max(0, q.burnT - 1.5); q.openBox = null;
       this.ev('roll', q.x, q.y, q.z, { id: q.id });
       this.noise(q.x, q.z, 10, 'step', q.id);
-      if (q.latched) { const m = q.latched; q.latched = null; m.latch = 0; m.mode = 'flip'; m.mt = 2.6; m.open = 2.6; m.x = q.x - q.rollX * 1.6; m.z = q.z - q.rollZ * 1.6; this.ev('shake', q.x, q.y, q.z); }
     }
     const ws = q.stats, depth = w.waterDepth(q.x, q.z);
     let sp = q.downed ? 0.9 : q.crouch ? 2 : q.sprinting ? 5.9 : 3.9;
@@ -325,14 +335,14 @@ export class Raid {
     q.expo = ex; q.hidden = clamp01(1 - ex);
     // status effects
     if (q.burnT > 0) { q.burnT -= dt; this.hurtRaider(q, 6 * dt, 0, 'fire', true); if (q.dead) return; if (depth > 0.1) q.burnT = 0; }
-    if (q.latched) { if (q.latched.dead) q.latched = null; else this.hurtRaider(q, 11 * dt, q.latched.id, 'assel', true); if (q.dead) return; }
+    if (q.latched) { if (q.latched.dead) q.latched = null; else this.hurtRaider(q, (q.isPlayer ? this.E.drill : 11) * dt, q.latched.id, 'assel', true); if (q.dead) return; }
     // the sea is cold: it does not kill, but it leaves nobody unharmed
     if (depth > 1.1) { q.cold += dt; if (q.cold > 5 && q.hp > 15) { if (q.cold - dt <= 5) this.ev('cold', q.x, q.y, q.z, { id: q.id }); q.hp -= 2.5 * dt; } } else q.cold = Math.max(0, q.cold - dt * 2);
     // aim
     q.focus = q.aiming ? clamp01(q.focus + dt * (q.speed > 1 ? 0.25 : 1.1)) : Math.max(0, q.focus - dt * 3);
     if (q.isPlayer) this.assist(q);
     // actions
-    if (c.interact && !q.act && !q.downed) this.startInteract(q);
+    if (c.interact && !q.act) this.startInteract(q);
     if (c.use && (!q.act || q.act.kind === 'reload')) this.startUse(q, c.use);
     if (c.swap && q.kit.weapons[1 - q.cur]) { q.cur = (1 - q.cur) as 0 | 1; q.swapT = 0.35; q.act = q.act?.kind === 'reload' ? null : q.act; this.ev('swap', q.x, q.y, q.z, { id: q.id }); }
     if (c.reload) this.startReload(q);
@@ -343,6 +353,20 @@ export class Raid {
     if (q.openBox) { const b = q.openBox; if (Math.hypot(b.x - q.x, b.z - q.z) > 2.6) q.openBox = null; else if (b.shown < b.items.length) { b.t += dt; if (b.t > 0.55) { b.t = 0; b.shown++; this.ev('reveal', b.x, b.y, b.z, { id: q.id, item: b.items[b.shown - 1]?.id }); this.noise(b.x, b.z, 5, 'loot', q.id); } } }
   }
 
+  /** With a pillbug on the back: rolling, the big button or wild steering all throw it off, and none of it costs stamina. */
+  private struggle(q: Raider, c: Cmd, mag: number, dt: number) {
+    q.latchT += dt;
+    if (mag > 0.5) { const a = yawOf(c.mx, c.mz); if (Math.abs(wrapA(a - q.wigYaw)) > 1.7) { q.wigYaw = a; q.wig++; } }
+    if (c.roll || c.interact || q.wig >= 4 || (q.isPlayer && q.latchT > this.E.hold)) { this.shakeOff(q); c.interact = false; }
+  }
+  shakeOff(q: Raider) {
+    const m = q.latched; if (!m) return;
+    const a = q.speed > 0.6 ? q.moveYaw : q.yaw, soft = q.isPlayer && !!this.o.ease;
+    q.latched = null; m.latch = 0; m.mode = 'flip'; m.mt = m.open = soft ? 3.6 : 2.6; m.x = q.x - Math.sin(a) * 1.7; m.z = q.z - Math.cos(a) * 1.7; this.w.resolve(m, 0.3, q.y, 0.4);
+    if (soft) for (const o of this.machines) if (o.type === 'assel' && o !== m && Math.hypot(o.x - q.x, o.z - q.z) < 9) o.cd = Math.max(o.cd, 2.4); // one at a time
+    this.ev('shake', q.x, q.y, q.z, { id: q.id });
+    hurtMachine(this, m, m.parts[1], soft ? 14 : 6, 9, q.id);
+  }
   startReload(q: Raider) {
     const w = q.weapon, s = q.stats;
     if (!w || !s || q.act || w.mag! >= s.mag || q.rollT > 0) return false;
@@ -363,7 +387,8 @@ export class Raid {
   prompt(q: Raider): Prompt | null {
     let best: Prompt | null = null, bd = 1.9;
     const see = (x: number, z: number, m: number) => { const d = Math.hypot(x - q.x, z - q.z) * m; return d < bd ? ((bd = d), true) : false; };
-    if (q.downed) return null;
+    if (q.latched) return { kind: 'shake', ref: q.latched, dur: 0 };
+    if (q.downed) return q.ups > 0 ? { kind: 'up', ref: q, dur: 1.8 } : null;
     for (const e of this.exits) {
       if (Math.abs(e.spot.x - q.x) > 7 || Math.abs(e.spot.z - q.z) > 7) continue;
       if (e.spot.hatch) { if (e.state !== 'closed' && see(e.spot.x, e.spot.z, 0.7)) best = { kind: 'hatch', ref: e, dur: 2, blocked: count(q.kit.bag, 'schluessel') + count(q.kit.pocket, 'schluessel') ? undefined : 'key' }; continue; }
@@ -384,6 +409,7 @@ export class Raid {
   startInteract(q: Raider) {
     const p = this.prompt(q);
     if (!p || p.blocked) return null;
+    if (p.kind === 'shake') { this.shakeOff(q); return p; }
     q.act = { kind: p.kind === 'loot' ? 'open' : p.kind, t: 0, dur: p.dur, ref: p.ref };
     this.ev('act', q.x, q.y, q.z, { id: q.id, kind: p.kind, dur: p.dur });
     if (p.kind === 'loot') this.noise(q.x, q.z, 7, 'loot', q.id);
@@ -421,6 +447,9 @@ export class Raid {
       if (take(q.kit.bag, 'schluessel', 1) || take(q.kit.pocket, 'schluessel', 1)) this.leave(q, 'hatch', (a.ref as Exit).spot.name);
     } else if (a.kind === 'letter') {
       const l = a.ref as Found; this.letters = this.letters.filter((k) => k !== l); this.read.push(l.id); this.ev('letter', l.x, l.y, l.z, { id: q.id, letter: l.id });
+    } else if (a.kind === 'up') {
+      q.ups--; q.downed = false; q.hp = 60; q.stam = 100; q.guard = this.time + 3; this.ev('revived', q.x, q.y, q.z, { id: q.id });
+      for (const m of this.machines) if (!m.dead && m.type !== 'ober' && Math.hypot(m.x - q.x, m.z - q.z) < 6) m.stun = Math.max(m.stun, 1.6); // a moment to get away
     } else if (a.kind === 'hack') {
       const m = a.ref as Machine;
       m.off = true; m.dead = true; m.state = 'dead'; m.alert = 0; m.deadT = -1e9;
@@ -474,7 +503,7 @@ export class Raid {
     const tryPt = (x: number, y: number, z: number, r: number, bonus: number, ent: Entity, part?: string, weak?: boolean) => {
       const d = Math.hypot(x - ex, z - ez);
       if (d > s.range * 1.05 || d < 0.3) return;
-      const off = Math.abs(wrapA(yawOf(x - ex, z - ez) - q.yaw));
+      const off = Math.abs(wrapA(yawOf(x - ex, z - ez) - q.yaw)) / this.E.assist;
       const lim = Math.min(0.3, 0.075 + (r * 1.1) / d);
       if (off > lim) return;
       const score = off - bonus + d * 0.0016;
@@ -598,12 +627,17 @@ export class Raid {
   // ---- Damage --------------------------------------------------------------
   hurtRaider(q: Raider, dmg: number, by: number, how: string, dot = false) {
     if (q.dead || q.gone || dmg <= 0) return;
-    if (q.isPlayer && this.o.easy) dmg *= 0.65;
+    if (q.isPlayer) {
+      if (this.time < q.guard) return;
+      dmg *= this.E.hurt; if (!dot) dmg = Math.min(dmg, this.E.cap);
+    }
     const src = this.ent(by);
     if (src?.kind === 'raider') { if (q.isPlayer) dmg *= 0.85; src.dmgDone += dmg; }
-    if (q.downed) { q.bleed -= dmg * 0.35; q.lastHurt = this.time; if (q.bleed <= 0) this.killRaider(q, by, how); return; }
+    if (q.downed) { q.bleed -= dmg * (q.isPlayer && this.o.ease ? 0.12 : 0.35); q.lastHurt = this.time; if (q.bleed <= 0) this.killRaider(q, by, how); return; }
     let d = dmg;
     if (q.shield > 0 && how !== 'fire') { const a = Math.min(q.shield, d * 0.85); q.shield -= a; d -= a; if (q.shield <= 0) this.ev('shieldbreak', q.x, q.y + 1, q.z, { id: q.id }); }
+    // nobody goes from half healthy to the floor in one moment
+    if (q.isPlayer && this.o.ease && d >= q.hp && q.hp > 22 && this.time > q.luckT) { d = q.hp - 8; q.luckT = this.time + 40; q.guard = this.time + 1; }
     q.hp -= d; q.lastHurt = this.time; if (by) q.lastHurtBy = by;
     if (!dot) { if (q.act && q.act.kind !== 'reload' && q.act.kind !== 'use') { q.act = null; this.ev('cancel', q.x, q.y, q.z, { id: q.id }); } q.focus *= 0.5; this.ev('hurt', q.x, q.y + 1.2, q.z, { id: q.id, dmg, by, how, from: src ? yawOf(src.x - q.x, src.z - q.z) : null }); }
     if (src) this.brains.get(q.id)?.hurt(this, src, dmg);
@@ -611,7 +645,7 @@ export class Raid {
       q.hp = 0;
       const mercy = q.isPlayer || this.brains.get(q.id)!.canBeDowned(this);
       if (mercy) {
-        q.downed = true; q.bleed = q.isPlayer ? 22 : 14; q.act = null; q.latched = null; q.burnT = 0; q.openBox = null;
+        q.downed = true; q.bleed = q.isPlayer ? 22 : 14; if (q.isPlayer && q.ups > 0) q.guard = this.time + 1.5; q.act = null; q.latched = null; q.burnT = 0; q.openBox = null;
         this.ev('down', q.x, q.y, q.z, { id: q.id, by });
         this.speak(q, 'boden', true);
       } else this.killRaider(q, by, how);
@@ -715,7 +749,7 @@ export class Raid {
   }
 
   // ---- Extraction ----------------------------------------------------------
-  static CALL = 20; static OPEN = 26; static GO = 3.5;
+  static OPEN = 26; static GO = 3.5;
   private stepExits(dt: number) {
     for (const e of this.exits) {
       const s = e.spot;
@@ -725,7 +759,7 @@ export class Raid {
       e.t += dt;
       if (e.state === 'called') {
         if (Math.floor(t0 / 2.5) !== Math.floor(e.t / 2.5)) { this.ev('bell', s.x, s.y + 3, s.z); this.noise(s.x, s.z, 40, 'bell', 0); }
-        if (e.t >= Raid.CALL) { e.state = 'open'; e.t = 0; this.ev('doors', s.x, s.y, s.z, { open: true }); this.noise(s.x, s.z, 28, 'bell', 0); }
+        if (e.t >= this.E.call) { e.state = 'open'; e.t = 0; this.ev('doors', s.x, s.y, s.z, { open: true }); this.noise(s.x, s.z, 28, 'bell', 0); }
       } else if (e.state === 'open') {
         if (e.t >= Raid.OPEN) { e.state = 'leaving'; e.t = 0; this.ev('doors', s.x, s.y, s.z, { open: false }); }
       } else if (e.state === 'leaving' && e.t >= Raid.GO) {

@@ -17,7 +17,8 @@ export function AI_KITS(r: Rng, t: Temper, tier: number): Kit {
   for (const s of rollLoot('koffer', 1, 1, r).slice(0, 2)) if (!item(s.id).w) ex.push(s);
   return simpleKit(w, AMMO_N[item(w).w!.ammo], ex, r.chance(hard ? 0.75 : 0.35) ? (r.chance(0.2 * tier) ? 'schild2' : 'schild1') : undefined, r.chance(0.3) ? 'sack2' : 'sack1');
 }
-/** Loaner kit for raiders who own nothing (left). It is always the same poor stuff. */
-export function loanerKit(r: Rng): Kit {
+/** Loaner kit for raiders who own nothing (left). Poor stuff on the hard shift, something decent otherwise. */
+export function loanerKit(r: Rng, hard = false): Kit {
+  if (!hard) { const w = r.pick(['ratsche', 'ratsche', 'besen']); return simpleKit(w, w === 'besen' ? 20 : 60, [mk('verband', 3), mk(r.pick(['rauch', 'koeder', 'splitter']), 1)], 'schild1', 'sack1'); }
   return simpleKit('spatz', 36, [mk('verband', 2), mk(r.pick(['rauch', 'koeder', 'zellpack']), 1)], undefined, 'sack1');
 }
