@@ -12,7 +12,7 @@ const todo = []; const save = (url, name, q) => { fs.writeFileSync(tmp + name + 
   if (all || what.includes('home')) save(await p.evaluate('B.home(1600,740)'), 'home', 74);
   if (all || what.includes('maps')) {
     const q = await b.newPage({ viewport: { width: 1600, height: 740 } }); await q.goto('http://localhost:5173/tools/view.html'); await q.waitForFunction('window.V');
-    for (const [id, js] of [['restloch', "V.scene([-19,2,57],[-29,12,-6],58,[-6,34])"], ['ebbe', "V.scene([-44,2,62],[4,8,33],55,[2,6])"], ['siedlung', "V.scene([40,2,-40],[8,9,-76],58,[-20,-60])"]]) { await q.evaluate(`V.load('${id}','klar',1,2)`); await q.evaluate(js); const f = tmp + 'map_' + id + '.png'; await q.screenshot({ path: f }); todo.push([f, 'map_' + id, 72]); }
+    for (const [id, js] of [['restloch', "V.scene([-10,2.2,48],[-22,11,-6],58,[-8,26])"], ['ebbe', "V.scene([-44,2,62],[4,8,33],55,[2,6])"], ['siedlung', "V.scene([40,2,-40],[8,9,-76],58,[-20,-60])"]]) { await q.evaluate(`V.load('${id}','klar',1,2)`); await q.evaluate(js); const f = tmp + 'map_' + id + '.png'; await q.screenshot({ path: f }); todo.push([f, 'map_' + id, 72]); }
   }
   await b.close(); for (const t of todo) webp(...t);
 })();

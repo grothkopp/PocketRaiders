@@ -27,6 +27,8 @@ interface Ramp { x0: number; z0: number; x1: number; z1: number; w: number }
 type PDef = { r: number; col?: (w: World, p: Prop) => void };
 
 const ALL = MOVE | SIGHT | SHOT;
+/** Trunks, legs and poles: they stop bullets, but nobody loses sight of anything behind them. */
+const THIN = MOVE | SHOT;
 const boxed = (hx: number, hz: number, h: number, surf: Surf, mask = ALL): PDef['col'] => (w, p) =>
   w.addBox(p.x, p.z, hx * p.s, hz * p.s, p.rot, p.y - 1, p.y + h * p.s, mask, surf);
 const round = (r: number, h: number, surf: Surf, mask = ALL): PDef['col'] => (w, p) =>
@@ -56,9 +58,9 @@ export const PROPS: Record<string, PDef> = {
   schutthaufen: { r: 3.2, col: round(2.4, 2.2, 'stein') },
   fels: { r: 1.6, col: round(1.15, 1.7, 'stein') },
   brocken: { r: 0.9, col: round(0.6, 0.7, 'stein', MOVE | SHOT) },
-  baum: { r: 1.4, col: round(0.28, 7, 'holz') },
-  birke: { r: 1.3, col: round(0.2, 7, 'holz') },
-  totbaum: { r: 1.2, col: round(0.25, 5, 'holz') },
+  baum: { r: 1.4, col: round(0.28, 7, 'holz', THIN) },
+  birke: { r: 1.3, col: round(0.2, 7, 'holz', THIN) },
+  totbaum: { r: 1.2, col: round(0.25, 5, 'holz', THIN) },
   stumpf: { r: 0.7, col: round(0.38, 0.6, 'holz', MOVE | SHOT) },
   stamm: { r: 2.2, col: boxed(0.35, 2.2, 0.7, 'holz', MOVE | SHOT) },
   laterne: { r: 0.5, col: round(0.12, 6, 'metall', MOVE | SHOT) },
@@ -70,18 +72,18 @@ export const PROPS: Record<string, PDef> = {
   silo: { r: 4.4, col: round(3.8, 16, 'stein') },
   schornstein: { r: 3, col: round(2.2, 40, 'stein') },
   trafo: { r: 2.2, col: boxed(1.4, 1.7, 2.7, 'metall') },
-  mast: { r: 2.4, col: (w, p) => { for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(w, p, a * 1.7, b * 1.7, 0.16, 0.16, -1, 12); } },
-  spielplatz: { r: 3, col: (w, p) => { part(w, p, -2, 0, 0.1, 0.1, -1, 2.4); part(w, p, 2, 0, 0.1, 0.1, -1, 2.4); } },
+  mast: { r: 2.4, col: (w, p) => { for (const [a, b] of [[-1, -1], [1, -1], [-1, 1], [1, 1]]) part(w, p, a * 1.7, b * 1.7, 0.16, 0.16, -1, 12, 0, THIN); } },
+  spielplatz: { r: 3, col: (w, p) => { for (const x of [-2, 2]) part(w, p, x, 0, 0.1, 0.1, -1, 2.4, 0, THIN); } },
   boot: { r: 3.6, col: boxed(1.3, 3.2, 1.9, 'holz') },
-  boje: { r: 1, col: round(0.8, 1.9, 'metall') },
+  boje: { r: 1, col: round(0.8, 1.9, 'metall', THIN) },
   anker: { r: 1.6, col: boxed(1.0, 0.3, 1.0, 'metall', MOVE | SHOT) },
   zelt: { r: 2, col: boxed(1.2, 1.5, 1.3, 'laub') },
   feuerstelle: { r: 0.8 },
   bank: { r: 1, col: boxed(0.9, 0.3, 0.8, 'holz', MOVE | SHOT) },
   haltestelle: { r: 2, col: (w, p) => { part(w, p, 0, -0.7, 1.7, 0.06, -1, 2.3, 0, MOVE | SHOT); part(w, p, -1.7, 0, 0.06, 0.7, -1, 2.3, 0, MOVE | SHOT); } },
   // a = length of the belt, b = height
-  band: { r: 2, col: (w, p) => { const n = Math.max(1, Math.round(p.a / 9)); for (let i = 0; i <= n; i++) { const lz = -p.a / 2 + (p.a * i) / n; part(w, p, -1.2, lz, 0.18, 0.3, -9, p.b); part(w, p, 1.2, lz, 0.18, 0.3, -9, p.b); } } },
-  portalkran: { r: 9, col: (w, p) => { for (const a of [-7, 7]) for (const b of [-5, 5]) part(w, p, a, b, 0.7, 1.1, -5, 20); } },
+  band: { r: 2, col: (w, p) => { const n = Math.max(1, Math.round(p.a / 9)); for (let i = 0; i <= n; i++) { const lz = -p.a / 2 + (p.a * i) / n; for (const x of [-1.2, 1.2]) part(w, p, x, lz, 0.18, 0.3, -9, p.b, 0, THIN); } } },
+  portalkran: { r: 9, col: (w, p) => { for (const a of [-7, 7]) for (const b of [-5, 5]) part(w, p, a, b, 0.7, 1.1, -5, 20, 0, THIN); } },
   bagger: {
     r: 13, col: (w, p) => {
       part(w, p, -5.5, -3, 1.9, 6, -1, 3); part(w, p, 5.5, -3, 1.9, 6, -1, 3); part(w, p, 0, 7.5, 2.2, 4.4, -1, 3);
@@ -102,7 +104,7 @@ export const PROPS: Record<string, PDef> = {
     },
   },
   leuchtturm: { r: 4, col: round(3, 26, 'stein') },
-  schuessel: { r: 9, col: (w, p) => { part(w, p, 0, 0, 3.4, 3.4, -2, 9, 0, ALL, 'stein'); for (const a of [-7, 7]) part(w, p, a, 3, 0.6, 0.6, -2, 8); } },
+  schuessel: { r: 9, col: (w, p) => { part(w, p, 0, 0, 3.4, 3.4, -2, 9, 0, ALL, 'stein'); for (const a of [-7, 7]) part(w, p, a, 3, 0.6, 0.6, -2, 8, 0, THIN); } },
   wrackriese: {
     r: 10, col: (w, p) => {
       w.addCircle(p.x, p.z, 5, p.y - 1, p.y + 7, ALL, 'metall');

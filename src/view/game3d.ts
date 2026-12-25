@@ -13,7 +13,7 @@ import { atmos, type Atmos } from './atmos';
 import { Fx } from './fx';
 import { HappenView } from './happen';
 import { CLOTH, GLOW, Geo, METAL } from './geo';
-import { U, visData } from './mat';
+import { U, VIS_N, paintSight } from './mat';
 import type { Stage } from './stage';
 import { World3D } from './world3d';
 
@@ -37,7 +37,7 @@ export class GameView {
   raiders = new Map<number, RaiderView>(); machines = new Map<number, MachineView>();
   private seen = new Map<number, { on: boolean; t: number }>(); private nades = new Map<object, THREE.Mesh>(); private nadeGeo = new Map<string, THREE.BufferGeometry>();
   private flashes: { x: number; y: number; z: number; r: number; c: C3; t: number; life: number }[] = [];
-  heard: Heard[] = []; time = 0; private lx = 0; private lz = 0; private ly = 0; private inK = 0; private inB = -1; private visSm = new Float32Array(visData.length).fill(20); private visNew = new Float32Array(visData.length);
+  heard: Heard[] = []; time = 0; private lx = 0; private lz = 0; private ly = 0; private inK = 0; private inB = -1; private visSm = new Float32Array(VIS_N).fill(20); private visNew = new Float32Array(VIS_N);
   private glintT = 0; private fireT = 0; private crowT = 6; private chirpT = 2; private heartT = 0; private creakT = 12; private boltT = 20; private combat = 0; canarySilent = false; canaryNear = 1; intro = 3.4; flashOn = 0; zoom = 14.8;
   hits: { weak: boolean; ping: boolean; kill: boolean; t: number }[] = []; hurtFrom: { yaw: number | null; t: number; dmg: number }[] = []; onEvent: (e: Ev) => void = () => {}; private lampPh: number[] = [];
   private v = new THREE.Vector3(); private roof = 0; private outro = 0; private exitAt: { x: number; y: number; z: number } | null = null; debugFree = false;
@@ -50,7 +50,7 @@ export class GameView {
     for (const k of this.world.build(R)) yield k * 0.92;
     this.hap = new HappenView(R, this.world); this.stage.scene.add(this.world.group, this.hap.group, this.fx.group);
     this.lampPh = R.map.lamps.map(() => Math.random() * 90);
-    const p = R.player; this.lx = p.x; this.lz = p.z; this.ly = p.y; R.w.visibility(p.x, p.eye, p.z, VIEW_R, this.visSm); visData.set(this.visSm);
+    const p = R.player; this.lx = p.x; this.lz = p.z; this.ly = p.y; R.w.visibility(p.x, p.eye, p.z, VIEW_R, this.visSm); paintSight(this.visSm);
     this.syncActors(); yield 0.96;
   }
   dispose() {
@@ -187,7 +187,7 @@ export class GameView {
     for (const e of R.events) this.event(e); R.events.length = 0;
     // what the player can see, smoothed so that corners do not flicker
     w.visibility(p.x, Math.max(p.eye, p.y + 1.1), p.z, VIEW_R, this.visNew); const k = 1 - Math.exp(-16 * dt);
-    for (let i = 0; i < this.visNew.length; i++) { const a = this.visSm[i], b = this.visNew[i]; this.visSm[i] = b < a ? b + (a - b) * (1 - k) * 0.75 : a + (b - a) * k; } visData.set(this.visSm);
+    for (let i = 0; i < this.visNew.length; i++) { const a = this.visSm[i], b = this.visNew[i]; this.visSm[i] = b < a ? b + (a - b) * (1 - k) * 0.75 : a + (b - a) * k; } paintSight(this.visSm);
     U.uPlayer.value.set(p.x, p.y, p.z); U.uVisOn.value = p.dead ? Math.max(0, U.uVisOn.value - dt * 0.4) : 1;
     // buildings open up while the player is inside
     if (p.indoors >= 0) { this.inB = p.indoors; this.inK = Math.min(1, this.inK + dt * 5); } else this.inK = Math.max(0, this.inK - dt * 5);

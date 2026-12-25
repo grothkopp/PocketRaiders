@@ -39,7 +39,7 @@ export class Fx {
         else { a = smoothstep(1.0, 0.0, d); }
         a *= vC.a; if (a < 0.004) discard;
         float vs = mix(1.0, visAt(vW), uVisOn); if (add > 0.5) a *= vs; else c *= mix(0.35, 1.0, vs);
-        if (add < 0.5) { c += c * dynLight(vW, vec3(0.0, 1.0, 0.0)) * 0.8; float r = length(vW.xz - uPlayer.xz); c = mix(c, uFogCol, smoothstep(uFog.x, uFog.y, r) * 0.8 * (1.0 - uCine)); }
+        if (add < 0.5) { c += c * dynLight(vW, vec3(0.0, 1.0, 0.0), visAt(vW)) * 0.8; float r = length(vW.xz - uPlayer.xz); c = mix(c, uFogCol, smoothstep(uFog.x, uFog.y, r) * 0.8 * (1.0 - uCine)); }
         gl_FragColor = vec4(c * a, a * (1.0 - add)); }`,
     });
     const m = new THREE.Mesh(this.geo, mat); m.frustumCulled = false; m.renderOrder = 5; this.group.add(m);
@@ -62,9 +62,9 @@ export class Fx {
       const me = new THREE.Mesh(g, mt); me.frustumCulled = false; me.renderOrder = 7; this.group.add(me); return [me, mt] as const;
     };
     [this.rain, this.rainMat] = field(q > 0 ? 650 : 320, /* glsl */ `void main() { vU = position.xy; vM = vec2(0.0); vP = vec3(0.0); vec3 B = vec3(36.0, 15.0, 30.0); vec3 p = aH * B; p.y -= uTime * (17.0 + aH.x * 5.0); p.x += uTime * uWind * 1.6; p = mod(p - uPlayer - B * 0.5, B) - B * 0.5; vec3 w = uPlayer + p + vec3(0.0, 4.5, 2.0); vW = w; vec3 dir = normalize(vec3(uWind * 0.09, -1.0, 0.0)); vec4 v = viewMatrix * vec4(w + dir * position.y * 0.38, 1.0); v.x += position.x * 0.0075; vA = 1.0; gl_Position = projectionMatrix * v; }`,
-      `void main() { vec3 c = uCol * 0.6 + dynLight(vW, vec3(0.0, 1.0, 0.0)) * 0.5; float a = (1.0 - abs(vU.y)) * 0.3 * uAmt; gl_FragColor = vec4(c * a, a * 0.4); }`);
+      `void main() { vec3 c = uCol * 0.6 + dynLight(vW, vec3(0.0, 1.0, 0.0), visAt(vW)) * 0.5; float a = (1.0 - abs(vU.y)) * 0.3 * uAmt; gl_FragColor = vec4(c * a, a * 0.4); }`);
     [this.motes, this.moteMat] = field(q > 0 ? 210 : 100, /* glsl */ `void main() { vU = position.xy; vM = vec2(0.0); vP = vec3(0.0); vec3 B = vec3(34.0, 9.0, 28.0); vec3 p = aH * B; p.x += uTime * uWind * (0.5 + aH.z); p.y += sin(uTime * 0.3 + aH.x * 40.0) * 0.8; p.z += sin(uTime * 0.21 + aH.y * 50.0) * 1.2; p = mod(p - uPlayer - B * 0.5, B) - B * 0.5; vec3 w = uPlayer + p + vec3(0.0, 4.0, 1.0); vW = w; vec4 v = viewMatrix * vec4(w, 1.0); v.xy += position.xy * vec2(1.0 + uWind * 0.35, 1.0) * mix(0.012, 0.04, aH.x * aH.y); vA = 0.4 + 0.6 * sin(uTime * 0.7 + aH.z * 30.0); gl_Position = projectionMatrix * v; }`,
-      `void main() { float d = length(vU); float a = smoothstep(1.0, 0.2, d) * 0.42 * uAmt * vA; vec3 c = uCol * 0.55 + dynLight(vW, vec3(0.0, 1.0, 0.0)) * 0.8; gl_FragColor = vec4(c * a, a * 0.5); }`);
+      `void main() { float d = length(vU); float a = smoothstep(1.0, 0.2, d) * 0.42 * uAmt * vA; vec3 c = uCol * 0.55 + dynLight(vW, vec3(0.0, 1.0, 0.0), visAt(vW)) * 0.8; gl_FragColor = vec4(c * a, a * 0.5); }`);
   }
   setAtmos(a: Atmos) { this.rain.visible = a.rain > 0; this.rainMat.uniforms.uAmt.value = a.rain; this.rainMat.uniforms.uCol.value.set(a.sky).multiplyScalar(1.4); this.motes.visible = a.motes > 0; this.moteMat.uniforms.uAmt.value = Math.min(1.6, a.motes); this.moteMat.uniforms.uCol.value.set(a.moteCol); }
 
