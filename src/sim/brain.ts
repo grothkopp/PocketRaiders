@@ -119,7 +119,7 @@ export class Brain {
     const r = this.r;
     if (m.rel === 'friend' || m.rel === 'hostile') return;
     const calm = this.peace > R.time;
-    const grace = q.isPlayer && R.time < 60; // nobody picks a fight with the player in the first minute
+    const grace = q.isPlayer && R.time < R.E.grace; // nobody picks a fight with the player at the start
     if (!m.met && d < 17 && !grace) {
       m.met = true; m.since = R.time;
       const hostile = this.temper === 'jaeger' ? 0.95 : this.temper === 'camper' ? 1 : this.temper === 'profi' ? 0.3 : 0;
@@ -375,15 +375,16 @@ export class Brain {
     } else { const q = e as Raider; seen = m.seen; tx = seen ? q.x + q.vx * 0.09 : m.x; tz = seen ? q.z + q.vz * 0.09 : m.z; ty = q.y + q.height * 0.62; }
     const d = Math.hypot(tx - r.x, tz - r.z);
     // aim settles over time, depending on skill
+    const atPlayer = e.kind === 'raider' && e.isPlayer;
     const ang = yawOf(tx - r.x, tz - r.z);
     this.onT = seen ? this.onT + dt : Math.max(0, this.onT - dt);
-    const floor = 0.02 + (1 - this.tr.aim) * 0.09 + (r.speed > 3 ? 0.03 : 0) + (mach ? 0 : (e as Raider).speed > 4.5 ? 0.05 : 0);
+    const floor = 0.02 + (1 - this.tr.aim) * 0.09 + (r.speed > 3 ? 0.03 : 0) + (mach ? 0 : (e as Raider).speed > 4.5 ? 0.05 : 0) + (atPlayer ? (R.E.stray - 1) * 0.09 : 0);
     this.err = damp(this.err, floor, 1.3 + this.tr.aim, dt);
     c.aim = ang + Math.sin(R.time * 2.1 + r.id) * this.err * 0.7 + Math.sin(R.time * 5.3 + r.id * 3) * this.err * 0.35;
     // throw something when the enemy sits behind cover
     if (!mach && !seen && R.time - m.t < 3 && d > 5 && d < 15 && this.nadeT <= 0 && count(r.kit.bag, 'splitter')) { c.throwAt = { id: 'splitter', x: m.x, z: m.z }; this.nadeT = 9; return; }
     if (mach && count(r.kit.bag, 'splitter') && this.nadeT <= 0 && d > 5 && d < 13 && !mach.def.fly) { c.throwAt = { id: 'splitter', x: mach.x, z: mach.z }; this.nadeT = 9; return; }
-    if (seen && this.onT > this.tr.react && d < s.range && Math.abs(wrapA(c.aim - r.yaw)) < 0.12 + 0.5 / d) {
+    if (seen && this.onT > this.tr.react + (atPlayer ? R.E.late : 0) && d < s.range && Math.abs(wrapA(c.aim - r.yaw)) < 0.12 + 0.5 / d) {
       if (this.burst <= 0) this.burst = s.auto ? this.rng.range(0.4, 0.9) + (d < 7 ? 0.6 : 0) : 0.3;
       if (this.burst > 0.12) { if (!this.blockedByFriend(R, tx, tz)) { c.fire = true; r.aimPt = { x: tx, y: ty, z: tz, ent: e }; const ea = Math.sin(R.time * 3.7 + r.id) * this.err; r.aimPt.x += Math.cos(ang) * ea * d; r.aimPt.z -= Math.sin(ang) * ea * d; } }
       this.burst -= dt * (s.auto ? 1 : 0.4);

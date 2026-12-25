@@ -3,7 +3,7 @@ import { Rng } from '../src/core/math';
 import { AI_KITS } from '../src/data/kits';
 import { Raid } from '../src/sim/raid';
 
-const raid = (seed: number, easy = false) => new Raid({ map: 'restloch', cond: 'klar', seed, kit: AI_KITS(new Rng(seed), 'profi', 1), rep: 0, canary: 1, easy });
+const raid = (seed: number) => new Raid({ map: 'restloch', cond: 'klar', seed, kit: AI_KITS(new Rng(seed), 'profi', 1), rep: 0, canary: 1 });
 
 it('reloads an empty magazine while the fire stick stays down', () => {
   const R = raid(3), p = R.player; R.machines.length = 0; for (const q of R.raiders) if (!q.isPlayer) q.gone = true;

@@ -38,7 +38,7 @@ export class GameView {
   private seen = new Map<number, { on: boolean; t: number }>(); private nades = new Map<object, THREE.Mesh>(); private nadeGeo = new Map<string, THREE.BufferGeometry>();
   private flashes: { x: number; y: number; z: number; r: number; c: C3; t: number; life: number }[] = [];
   heard: Heard[] = []; time = 0; private lx = 0; private lz = 0; private ly = 0; private inK = 0; private inB = -1; private visSm = new Float32Array(VIS_N).fill(20); private visNew = new Float32Array(VIS_N);
-  private glintT = 0; private fireT = 0; private crowT = 6; private chirpT = 2; private heartT = 0; private creakT = 12; private boltT = 20; private combat = 0; canarySilent = false; canaryNear = 1; intro = 3.4; flashOn = 0; zoom = 14.8;
+  private glintT = 0; private fireT = 0; private crowT = 6; private chirpT = 2; private heartT = 0; private creakT = 12; private boltT = 20; private combat = 0; canarySilent = false; canaryNear = 1; intro = 3.4; flashOn = 0; zoom = 17;
   hits: { weak: boolean; ping: boolean; kill: boolean; t: number }[] = []; hurtFrom: { yaw: number | null; t: number; dmg: number }[] = []; onEvent: (e: Ev) => void = () => {}; private lampPh: number[] = [];
   private v = new THREE.Vector3(); private roof = 0; private outro = 0; private exitAt: { x: number; y: number; z: number } | null = null; debugFree = false;
 
@@ -210,9 +210,14 @@ export class GameView {
     const p = this.R.player, S = this.stage; if (this.debugFree) { S.placeCamera(dt); return; }
     const ws = p.stats, ahead = p.aiming ? (ws?.scoped ? 8 : 4.8) * (ws ? clamp(ws.range / 28, 0.7, 1.25) : 1) : 0, sp = Math.hypot(p.vx, p.vz);
     const tx = p.x + Math.sin(p.yaw) * ahead + (p.aiming ? 0 : clamp(p.vx, -6, 6) * 0.33), tz = p.z + Math.cos(p.yaw) * ahead * (Math.cos(p.yaw) < 0 ? 0.74 : 1.1) + (p.aiming ? 0 : clamp(p.vz, -6, 6) * 0.36);
-    this.lx = damp(this.lx, tx, 4.2, dt); this.lz = damp(this.lz, tz, 4.2, dt); this.ly = damp(this.ly, p.y, 6, dt);
+    // lean towards the attacker, so that nobody shoots from beyond the edge of the screen
+    const lean = p.aiming ? 0 : 1; this.fx1 = damp(this.fx1, this.fightT > 0 ? this.fdx * lean : 0, 2.2, dt); this.fz1 = damp(this.fz1, this.fightT > 0 ? this.fdz * lean : 0, 2.2, dt);
+    this.lx = damp(this.lx, tx + this.fx1, 4.2, dt); this.lz = damp(this.lz, tz + this.fz1, 4.2, dt); this.ly = damp(this.ly, p.y, 6, dt);
     const giant = this.R.machines.find((m) => m.type === 'ober' && !m.dead), gd = giant ? Math.hypot(giant.x - p.x, giant.z - p.z) : 99;
-    const want = (p.indoors >= 0 ? 12.6 : 14.6) + (sp > 5 ? 1.2 : 0) + (p.aiming ? 0.8 : 0) + (p.crouch && !p.aiming ? -1.4 : 0) + smooth(38, 14, gd) * 4; this.zoom = damp(this.zoom, want, 2.2, dt); if (this.zoom < 5) this.zoom = want;
+    // wide while walking outside, close in rooms, and in a fight as close as whoever is attacking allows
+    const f = this.foes(p), near = f.d < 99; this.fightT = near ? 2.5 : Math.max(0, this.fightT - dt); if (near) this.foeD = damp(this.foeD, f.d, 3, dt);
+    const inside = p.indoors >= 0, fight = this.fightT > 0;
+    const want = (inside ? (fight ? 12.2 : 11.6) : fight ? clamp(10.6 + this.foeD * 0.46, 13, 17) + (p.aiming ? 0.6 : 0) : 17.6 + (sp > 5 ? 0.8 : 0) - (p.crouch ? 2 : 0) - (p.openBox || p.act ? 2 : 0) - (p.aiming ? 0.8 : 0)) + smooth(38, 14, gd) * (fight ? 4 : 2); this.zoom = damp(this.zoom, want, want < this.zoom ? 2.6 : 1, dt); if (this.zoom < 5) this.zoom = want;
     S.dist = this.zoom; S.look.set(this.lx, this.ly + 1, this.lz - 0.6); S.focus.set(p.x, p.y, p.z);
     // arrival: low behind the shoulder, then up into the air
     if (this.intro > 0) { this.intro -= dt; const k = smooth(0, 2.4, this.intro), a = p.yaw + 0.35 + (3.4 - this.intro) * 0.05, D = 4.2; const x = p.x - Math.sin(a) * D, z = p.z - Math.cos(a) * D, h = this.R.w.ray(p.x, p.y + 1.6, p.z, x, p.y + 1.7, z, SHOT); S.cine = { pos: (S.cine?.pos ?? new THREE.Vector3()).set(lerp(p.x, h.x, 0.92), Math.max(this.R.w.h(h.x, h.z) + 0.6, p.y + 1.5), lerp(p.z, h.z, 0.92)), at: (S.cine?.at ?? new THREE.Vector3()).set(p.x + Math.sin(p.yaw) * 9, p.y + 3.6, p.z + Math.cos(p.yaw) * 9), k, fov: 58 }; if (this.intro <= 0) S.cine = null; }
@@ -221,6 +226,15 @@ export class GameView {
     U.uCine.value = S.cine ? S.cine.k : 0;
     S.placeCamera(dt);
     const q = S.project(p.x, p.y + 1, p.z, this.sp), rx = U.uRes.value.x / S.w; U.uCut.value.set(q.x * rx, U.uRes.value.y - q.y * rx, S.cam.position.distanceTo(this.v.set(p.x, p.y + 1, p.z)), S.cine && S.cine.k > 0.05 ? 0 : 1);
+  }
+  private fightT = 0; private foeD = 10; private fdx = 0; private fdz = 0; private fx1 = 0; private fz1 = 0;
+  /** The closest one that is after the player, and how far the picture should lean its way. */
+  private foes(p: Raider) {
+    const R = this.R; let d = 99, x = 0, z = 0; const see = (ex: number, ez: number, max: number) => { const q = Math.hypot(ex - p.x, ez - p.z); if (q < max && q < d) { d = q; x = ex - p.x; z = ez - p.z; } };
+    for (const m of R.machines) if (!m.dead && !m.off && m.type !== 'ober' && ((m.alert === 2 && m.target === p.id && this.visible(m.id)) || m.latch === p.id)) see(m.x, m.z, 24);
+    for (const r of R.raiders) if (r !== p && !r.dead && !r.gone && !r.downed && this.visible(r.id) && R.brains.get(r.id)?.wasHostileTo(p.id)) see(r.x, r.z, 24);
+    if (d < 99) { const k = Math.min(d * 0.35, 4.4) / Math.max(d, 0.01); this.fdx = x * k; this.fdz = z * k * (z > 0 ? 1.25 : 0.9); }
+    return { d };
   }
   /** A fight, or something about to become one: no time to read. */
   get busy() { return this.combat > 0.1 || this.hurtFrom.length > 0; }

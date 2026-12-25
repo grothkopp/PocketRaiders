@@ -64,7 +64,7 @@ function view(R: Raid, m: Machine, q: Raider) {
     if (l > 3.1 || (q.inBush && q.crouch) || q.indoors >= 0) return 0;
     return R.seesRaider(m.x, m.y, m.z, q) ? 1.3 : 0;
   }
-  const S = m.def.sight * R.cond.sight * (m.alert === 2 ? 1.25 : 1);
+  const S = m.def.sight * R.cond.sight * (m.alert === 2 ? 1.25 : 1) * (q.isPlayer ? 0.4 + 0.6 * R.E.view : 1);
   if (d > S) return 0;
   const off = Math.abs(wrapA(yawOf(dx, dz) - m.yaw));
   const fov = m.alert === 2 ? Math.max(m.def.fov, 1.5) : m.def.fov;
@@ -85,7 +85,7 @@ function sense(R: Raid, m: Machine, dt: number) {
     if (Math.abs(q.x - m.x) > 45 || Math.abs(q.z - m.z) > 45) { if (m.tracks.has(q.id)) { const t = m.tracks.get(q.id)!; t.seen = false; t.aw = Math.max(0, t.aw - st * 0.2); } continue; }
     const t = track(m, q.id);
     let v = view(R, m, q);
-    if (q.downed) v *= 0.25;
+    if (q.downed) v *= 0.25; if (q.isPlayer) v *= R.E.view;
     t.seen = v > 0.02;
     if (t.seen) { t.aw = Math.min(1.2, t.aw + v * st * (m.alert ? 2.2 : 1.05)); if (t.aw > 0.3) { t.x = q.x; t.z = q.z; t.t = R.time; } }
     else t.aw = Math.max(0, t.aw - st * (m.alert === 2 ? 0.1 : 0.22));
@@ -134,8 +134,8 @@ export function hurtMachine(R: Raid, m: Machine, p: Part, dmg: number, pen: numb
   const shellShut = m.type === 'assel' && m.state === 'dormant';
   const a = shellShut ? 9 : p.d.armor;
   const thru = pen >= a ? 1 : Math.max(0.1, Math.pow(pen / a, 1.4));
-  const real = dmg * thru * p.d.mul;
   const q = R.raider(owner);
+  const real = dmg * thru * p.d.mul * (q?.isPlayer ? R.E.hit : 1);
   if (q) { q.dmgDone += real; m.hurtBy = owner; }
   m.hitT = R.time;
   R.ev('mhit', hx, hy, hz, { id: m.id, type: m.type, weak: !!p.d.weak, ping: thru < 0.5, by: owner, part: p.d.id });
@@ -239,12 +239,16 @@ function gait(R: Raid, m: Machine, dt: number) {
   });
 }
 const shootAt = (R: Raid, m: Machine, x: number, y: number, z: number, tx: number, ty: number, tz: number, dmg: number, spread: number, speed: number) => {
+  if (R.player.id === m.target) spread *= R.E.stray;
   const g = () => (R.rng.next() + R.rng.next() - 1) * spread;
   const d = Math.hypot(tx - x, tz - z), a = yawOf(tx - x, tz - z) + g(), v = (ty - y) / Math.max(1, d) + g() * 0.5, n = 1 / Math.hypot(1, v);
   R.bullets.push({ x, y, z, vx: Math.sin(a) * speed * n, vy: v * speed * n, vz: Math.cos(a) * speed * n, dmg, pen: 1, owner: m.id, mach: true, left: 34, bolt: false });
   R.ev('mshot', x, y, z, { id: m.id, type: m.type, yaw: a });
   R.noise(m.x, m.z, 34, 'machine', m.id);
 };
+
+/** How much longer a machine announces its attack, depending on whom it is after. */
+const tell = (R: Raid, m: Machine) => (m.target === R.player.id ? R.E.tell : 1);
 
 // ---- Brains ----------------------------------------------------------------
 export function stepMachine(R: Raid, m: Machine, dt: number) {
@@ -322,8 +326,8 @@ const STEP: Record<MType, Step> = {
     const gx = m.x + Math.sin(m.yaw) * 3.4 + Math.cos(m.yaw) * c, gz = m.z + Math.cos(m.yaw) * 3.4 - Math.sin(m.yaw) * c;
     if (m.state === 'combat' && q && T) {
       if (m.mode !== 'siren' && m.mode !== 'track') { m.mode = 'siren'; m.mt = 1.9; R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); }
-      if (m.mode === 'siren' && m.mt <= 0) { m.mode = 'track'; m.mt = 9; R.ev('alarm', m.x, m.y, m.z, { id: m.id }); alarm(R, m, T, 60); }
-      if (m.mode === 'track' && m.mt <= 0 && T.seen) { m.mt = 9; R.ev('alarm', m.x, m.y, m.z, { id: m.id }); alarm(R, m, T, 60); }
+      if (m.mode === 'siren' && m.mt <= 0) { m.mode = 'track'; m.mt = 9; R.ev('alarm', m.x, m.y, m.z, { id: m.id }); alarm(R, m, T, q.isPlayer && R.o.ease ? 34 : 60); }
+      if (m.mode === 'track' && m.mt <= 0 && T.seen) { m.mt = 9; R.ev('alarm', m.x, m.y, m.z, { id: m.id }); alarm(R, m, T, q.isPlayer && R.o.ease ? 34 : 60); }
       m.aim.x = damp(m.aim.x, T.x, 3.2, dt); m.aim.z = damp(m.aim.z, T.z, 3.2, dt);
       m.yaw = turnTo(m.yaw, yawOf(T.x - m.x, T.z - m.z), m.def.turn * dt);
       const a = yawOf(m.x - T.x, m.z - T.z) + m.orbit * dt * 20 * (R.time - m.hitT < 1.5 ? 1 : 0.15);
@@ -352,13 +356,13 @@ const STEP: Record<MType, Step> = {
         m.mt = 0.1; m.shots--; const p = m.parts[0];
         shootAt(R, m, p.x, p.y - 0.25, p.z, m.aim.x, m.aim.y, m.aim.z, 11, m.thr < 1 ? 0.2 : 0.06, 32);
         m.aim.x = damp(m.aim.x, q.x, 2, 0.1); m.aim.z = damp(m.aim.z, q.z, 2, 0.1);
-        if (m.shots <= 0) { m.mode = ''; m.cd = R.rng.range(1.7, 2.7); m.orbit = R.rng.chance(0.4) ? -m.orbit : m.orbit; }
+        if (m.shots <= 0) { m.mode = ''; m.cd = R.rng.range(1.7, 2.7) * tell(R, m); m.orbit = R.rng.chance(0.4) ? -m.orbit : m.orbit; }
       }
       return;
     }
     const want = T.seen ? 9.5 : 5, a = yawOf(m.x - T.x, m.z - T.z) + m.orbit * 0.55;
     fly(R, m, T.x + Math.sin(a) * want, T.z + Math.cos(a) * want, alt, m.def.speed * m.thr, dt);
-    if (m.cd <= 0 && T.seen && d < 16) { m.mode = 'aim'; m.mt = 0.75; m.aim = { x: q.x, y: q.y + 1, z: q.z }; R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); }
+    if (m.cd <= 0 && T.seen && d < 16) { m.mode = 'aim'; m.mt = 0.75 * tell(R, m); m.aim = { x: q.x, y: q.y + 1, z: q.z }; R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); }
   },
   assel(R, m, dt, q, T) {
     if (m.latch) {
@@ -368,21 +372,24 @@ const STEP: Record<MType, Step> = {
     }
     if (m.state === 'dormant') {
       if (m.mode === 'wake') { if (m.mt <= 0) { m.state = 'combat'; m.mode = ''; m.alert = 2; m.cd = 0.3; let b: Raider | null = null, bd = 12; for (const r of R.raiders) { const d = Math.hypot(r.x - m.x, r.z - m.z); if (!r.dead && !r.gone && d < bd) { bd = d; b = r; } } if (b) { m.target = b.id; const t = track(m, b.id); t.aw = 1; t.x = b.x; t.z = b.z; t.t = R.time; } R.ev('spotted', m.x, m.y + 0.5, m.z, { id: m.id, type: m.type, who: m.target }); } return; }
-      if (m.senseT <= 0) for (const r of R.raiders) if (!r.dead && !r.gone && Math.hypot(r.x - m.x, r.z - m.z) < (r.crouch ? 1.9 : 3.6) && R.w.los(m.x, m.y + 0.5, m.z, r.x, r.y + 0.8, r.z)) { m.mode = 'wake'; m.mt = 0.55; R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); }
+      if (m.senseT <= 0) for (const r of R.raiders) if (!r.dead && !r.gone && Math.hypot(r.x - m.x, r.z - m.z) < (r.crouch ? 1.9 : 3.6) && R.w.los(m.x, m.y + 0.5, m.z, r.x, r.y + 0.8, r.z)) { m.mode = 'wake'; m.mt = 0.55 * (r.isPlayer ? R.E.tell : 1); R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); }
       return;
     }
     if (m.mode === 'flip') { m.y = damp(m.y, R.w.h(m.x, m.z), 9, dt); if (m.mt <= 0) { m.mode = ''; m.cd = 0.8; } return; }
     if (m.mode === 'leap') {
       m.x += m.dir.x * 9.5 * dt; m.z += m.dir.z * 9.5 * dt; const wall = R.w.resolve(m, 0.3, m.y, 0.4);
       m.y = R.w.h(m.x, m.z) + Math.sin(clamp01(1 - m.mt / 0.5) * Math.PI) * 1.1; m.open = 0.15;
-      for (const r of R.raiders) if (!r.dead && !r.gone && !r.latched && r.rollT <= 0 && Math.hypot(r.x - m.x, r.z - m.z) < 0.75) { r.latched = m; m.latch = r.id; R.hurtRaider(r, 10, m.id, 'assel'); R.ev('latch', r.x, r.y + 1, r.z, { id: r.id }); return; }
-      if (m.mt <= 0 || wall) { m.mode = 'flip'; m.mt = 1.3; m.open = 1.3; }
+      for (const r of R.raiders) if (!r.dead && !r.gone && !r.latched && !r.downed && r.rollT <= 0 && R.time >= r.guard && Math.hypot(r.x - m.x, r.z - m.z) < 0.75) { r.latched = m; r.latchT = 0; r.wig = 0; r.wigYaw = r.moveYaw; m.latch = r.id; R.hurtRaider(r, 10, m.id, 'assel'); R.ev('latch', r.x, r.y + 1, r.z, { id: r.id }); return; }
+      if (m.mt <= 0 || wall) { m.mode = 'flip'; m.mt = m.open = 1.3 * tell(R, m); }
       return;
     }
     if (m.state !== 'combat') { calm(R, m, dt); if (m.state === 'patrol' && Math.hypot(m.x - m.home.x, m.z - m.home.z) < 2.5 && R.time - m.hitT > 15) { m.state = 'dormant'; m.mode = ''; m.tracks.clear(); } return; }
     if (!q || !T) return;
     const d = Math.hypot(T.x - m.x, T.z - m.z);
-    if (d < 3.4 && m.cd <= 0 && T.seen) { m.mode = 'leap'; m.mt = 0.5; m.cd = 1.6; const l = d || 1; m.dir = { x: (q.x + q.vx * 0.15 - m.x) / l, z: (q.z + q.vz * 0.15 - m.z) / l }; R.ev('leap', m.x, m.y, m.z, { id: m.id }); return; }
+    if (m.mode === 'tense') { // it rears up before it jumps
+      m.vx = m.vz = 0; m.yaw = turnTo(m.yaw, yawOf(q.x - m.x, q.z - m.z), 6 * dt); if (m.mt > 0) return;
+      m.mode = 'leap'; m.mt = 0.5; m.cd = 1.6 * tell(R, m); const l = d || 1; m.dir = { x: (q.x + q.vx * 0.15 - m.x) / l, z: (q.z + q.vz * 0.15 - m.z) / l }; R.ev('leap', m.x, m.y, m.z, { id: m.id }); return; }
+    if (d < 3.6 && m.cd <= 0 && T.seen && !q.downed) { m.mode = 'tense'; m.mt = 0.32 * tell(R, m); R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); return; }
     goTo(R, m, T.x, T.z, m.def.speed * (d < 4 && m.cd > 0 ? 0.35 : 1), dt);
   },
   walze(R, m, dt, q, T) {
@@ -416,7 +423,7 @@ const STEP: Record<MType, Step> = {
     if (calm(R, m, dt)) return;
     if (!q || !T) return;
     const d = Math.hypot(T.x - m.x, T.z - m.z);
-    if (T.seen && m.cd <= 0 && d < 19 && d > 2) { m.mode = 'rev'; m.mt = 1.05; R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); return; }
+    if (T.seen && m.cd <= 0 && d < 19 && d > 2) { m.mode = 'rev'; m.mt = 1.05 * tell(R, m); R.ev('windup', m.x, m.y, m.z, { id: m.id, type: m.type }); return; }
     if (d < 5 && T.seen) { const a = yawOf(m.x - T.x, m.z - T.z) + m.orbit * 0.5, f = R.w.nearestFree(T.x + Math.sin(a) * 9, T.z + Math.cos(a) * 9, 2); if (f) goTo(R, m, f.x, f.z, m.def.speed, dt); } else goTo(R, m, T.x, T.z, m.def.speed, dt);
   },
   posten(R, m, dt, q, T) {
@@ -424,7 +431,7 @@ const STEP: Record<MType, Step> = {
       m.yaw = turnTo(m.yaw, yawOf(T.x - m.x, T.z - m.z), m.def.turn * dt);
       const on = Math.abs(wrapA(yawOf(T.x - m.x, T.z - m.z) - m.yaw)) < 0.22;
       if (m.mode !== 'fire') { if (on && T.seen && m.cd <= 0) { m.mode = 'fire'; m.mt = 0; m.shots = 9; } return; }
-      if (m.mt <= 0) { m.mt = 0.13; m.shots--; const c = Math.cos(m.yaw), s = Math.sin(m.yaw); shootAt(R, m, m.x + s * 0.9, m.y + 2.15, m.z + c * 0.9, m.x + s * 12, lerp(m.y + 2.15, q.y + q.height * 0.55, 12 / Math.max(3, Math.hypot(q.x - m.x, q.z - m.z))), m.z + c * 12, 10, 0.05, 40); if (m.shots <= 0) { m.mode = ''; m.cd = 1.1; } }
+      if (m.mt <= 0) { m.mt = 0.13; m.shots--; const c = Math.cos(m.yaw), s = Math.sin(m.yaw); shootAt(R, m, m.x + s * 0.9, m.y + 2.15, m.z + c * 0.9, m.x + s * 12, lerp(m.y + 2.15, q.y + q.height * 0.55, 12 / Math.max(3, Math.hypot(q.x - m.x, q.z - m.z))), m.z + c * 12, 10, 0.05, 40); if (m.shots <= 0) { m.mode = ''; m.cd = 1.1 * tell(R, m); } }
       return;
     }
     m.mode = 'scan';
@@ -464,7 +471,7 @@ const STEP: Record<MType, Step> = {
     if (calm(R, m, dt)) return;
     if (!q || !T) return;
     const d = Math.hypot(T.x - m.x, T.z - m.z), a = yawOf(T.x - m.x, T.z - m.z);
-    if (d < 4 && m.cd2 < 2) { m.mode = 'stomp'; m.mt = 0.8; R.ev('windup', m.x, m.y + 2, m.z, { id: m.id, type: m.type }); return; }
+    if (d < 4 && m.cd2 < 2) { m.mode = 'stomp'; m.mt = 0.8 * tell(R, m); R.ev('windup', m.x, m.y + 2, m.z, { id: m.id, type: m.type }); return; }
     if (m.mode === 'mortar') {
       if (m.mt <= 0) {
         m.mt = 0.35; m.shots--;
@@ -483,13 +490,13 @@ const STEP: Record<MType, Step> = {
         const e = blind ? 0.3 : 0.055;
         shootAt(R, m, x, m.y + 2.7, z, m.aim.x, m.aim.y, m.aim.z, 12, e, 38);
         m.aim.x = damp(m.aim.x, q.x, 2.2, 0.085); m.aim.z = damp(m.aim.z, q.z, 2.2, 0.085);
-        if (m.shots <= 0) { m.mode = ''; m.cd = R.rng.range(1.7, 2.5); }
+        if (m.shots <= 0) { m.mode = ''; m.cd = R.rng.range(1.7, 2.5) * tell(R, m); }
       }
       return;
     }
     if (m.mode === 'aim') { m.yaw = turnTo(m.yaw, a, m.def.turn * dt); m.aim.x = damp(m.aim.x, q.x, 4, dt); m.aim.z = damp(m.aim.z, q.z, 4, dt); m.aim.y = q.y + q.height * 0.55; if (m.mt <= 0) { m.mode = 'guns'; m.shots = 14; } return; }
     if (m.cd2 <= 0 && d > 5 && d < 26 && (!T.seen || R.rng.chance(0.01) || q.crouch)) { m.mode = 'mortar'; m.mt = 0.5; m.shots = 4; m.vx = m.vz = 0; return; }
-    if (m.cd <= 0 && T.seen && d < 19 && Math.abs(wrapA(a - m.yaw)) < 0.6) { m.mode = 'aim'; m.mt = 0.8; m.aim = { x: q.x, y: q.y + 1, z: q.z }; R.ev('windup', m.x, m.y + 2, m.z, { id: m.id, type: m.type }); return; }
+    if (m.cd <= 0 && T.seen && d < 19 && Math.abs(wrapA(a - m.yaw)) < 0.6) { m.mode = 'aim'; m.mt = 0.8 * tell(R, m); m.aim = { x: q.x, y: q.y + 1, z: q.z }; R.ev('windup', m.x, m.y + 2, m.z, { id: m.id, type: m.type }); return; }
     if (d > 9 || !T.seen) goTo(R, m, T.x, T.z, sp, dt); else { m.yaw = turnTo(m.yaw, a, m.def.turn * dt); const b = a + (Math.PI / 2) * m.orbit; m.vx = damp(m.vx, Math.sin(b) * sp * 0.5, 3, dt); m.vz = damp(m.vz, Math.cos(b) * sp * 0.5, 3, dt); if (walk(R, m, dt)) m.orbit *= -1; }
   },
   ober() {},

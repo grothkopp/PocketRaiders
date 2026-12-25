@@ -19,7 +19,7 @@ export const BASE_SLOTS = 6;
 export const packSlots = (p: Stack | null) => (p ? item(p.id).slots! : BASE_SLOTS);
 export function fitBag(k: Kit) { return resize(k.bag, packSlots(k.pack)); }
 
-export interface Action { t: number; dur: number; kind: 'reload' | 'use' | 'open' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter'; id?: string; ref?: unknown }
+export interface Action { t: number; dur: number; kind: 'reload' | 'use' | 'open' | 'call' | 'go' | 'hatch' | 'hack' | 'revive' | 'letter' | 'up'; id?: string; ref?: unknown }
 
 let nextId = 1;
 export class Raider {
@@ -42,6 +42,8 @@ export class Raider {
   voice = Math.random();
   slowT = 0; cold = 0; throwCd = 0; fistCd = 0;
   canaryLvl = 1;
+  /** how often one can still get up alone; safe until; when luck returns */ ups = 0; guard = -1; luckT = -1;
+  /** seconds with a pillbug on the back, changes of direction, last direction */ latchT = 0; wig = 0; wigYaw = 0;
 
   constructor(public name: string, public isPlayer = false, public outfit = 0) {}
   get weapon(): Stack | null { return this.kit.weapons[this.cur]; }

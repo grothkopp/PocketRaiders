@@ -3,7 +3,8 @@ import type { Lang } from '../core/i18n';
 import { ITEMS, MAX_MODS, item, stackValue, type Stack } from '../data/items';
 import { loanerKit } from '../data/kits';
 import { LETTERS } from '../data/letters';
-import type { MType } from '../data/machines';
+import type { Ease } from '../data/ease';
+import { MACHINES, type MType } from '../data/machines';
 import { RECIPES, STASH_SLOTS, UPGRADES, WEAPON_UP, type Recipe, type UpId } from '../data/recipes';
 import { clone, count, empty, items, mk, put, resize, take, type Slots } from '../sim/inv';
 import type { MapId } from '../sim/mapgen';
@@ -11,17 +12,17 @@ import type { CondId, Raid } from '../sim/raid';
 import { BASE_SLOTS, emptyKit, fitBag, packSlots, type Kit } from '../sim/raider';
 import { QUESTS, type Quest } from './quests';
 
-export interface Settings { lang: Lang; quality: 0 | 1 | 2 | -1; master: number; music: number; sfx: number; haptics: boolean; left: boolean; hints: boolean }
+export interface Settings { lang: Lang; quality: 0 | 1 | 2 | -1; master: number; music: number; sfx: number; haptics: boolean; left: boolean; hints: boolean; /** fire by itself once the crosshair sits on an enemy */ auto: boolean; /** the original, merciless rules */ hard: boolean }
 export interface Save {
-  v: 1; marks: number; stash: Slots; kit: Kit; up: Record<UpId, number>; rep: number; raids: number; exits: number; streak: number; kills: Partial<Record<MType | 'raider', number>>; met: MType[]; /** letters found so far */ letters: string[];
+  v: 1; marks: number; stash: Slots; kit: Kit; up: Record<UpId, number>; rep: number; raids: number; exits: number; streak: number; /** raids lost in a row */ fails: number; kills: Partial<Record<MType | 'raider', number>>; met: MType[]; /** letters found so far */ letters: string[];
   quests: Record<string, { n: number; done?: boolean; got?: boolean }>; seen: Record<string, boolean>; best: number; set: Settings; map: MapId; cond: CondId; inRaid: { kit: Kit } | null; shop: { day: number; sold: Record<string, number> };
 }
 export interface Report {
-  how: 'lift' | 'hatch' | 'dead' | 'late'; by: string; where: string; time: number; got: Stack[]; lost: Stack[]; value: number; kills: Partial<Record<string, number>>; rep: number; opened: number; helped: number; quests: string[]; overflow: Stack[]; shots: number;
+  how: 'lift' | 'hatch' | 'dead' | 'late'; by: string; where: string; time: number; got: Stack[]; lost: Stack[]; value: number; kills: Partial<Record<string, number>>; rep: number; opened: number; helped: number; quests: string[]; overflow: Stack[]; shots: number; /** what was worn came back down */ kept: boolean; /** marks for the work done, whatever the end */ pay: number; places: number;
 }
 const KEY = 'pocketraiders.v1';
 export function fresh(lang: Lang = 'en'): Save {
-  const s: Save = { v: 1, marks: 300, stash: empty(STASH_SLOTS[0]), kit: emptyKit(), up: { werkbank: 1, spind: 1, tasche: 1, kanari: 1 }, rep: 0, raids: 0, exits: 0, streak: 0, kills: {}, met: [], letters: [], quests: {}, seen: {}, best: 0, set: { lang, quality: -1, master: 0.9, music: 0.7, sfx: 1, haptics: true, left: false, hints: true }, map: 'restloch', cond: 'klar', inRaid: null, shop: { day: 0, sold: {} } };
+  const s: Save = { v: 1, marks: 300, stash: empty(STASH_SLOTS[0]), kit: emptyKit(), up: { werkbank: 1, spind: 1, tasche: 1, kanari: 1 }, rep: 0, raids: 0, exits: 0, streak: 0, fails: 0, kills: {}, met: [], letters: [], quests: {}, seen: {}, best: 0, set: { lang, quality: -1, master: 0.9, music: 0.7, sfx: 1, haptics: true, left: false, hints: true, auto: true, hard: false }, map: 'restloch', cond: 'klar', inRaid: null, shop: { day: 0, sold: {} } };
   s.kit.weapons = [mk('ratsche'), null]; s.kit.shield = mk('schild1'); s.kit.pack = mk('sack1'); fitBag(s.kit); put(s.kit.bag, mk('m_leicht', 60)); put(s.kit.bag, mk('m_leicht', 40)); put(s.kit.bag, mk('verband', 3)); put(s.kit.bag, mk('zellpack', 2)); put(s.kit.bag, mk('koeder', 1));
   for (const [id, n] of [['spatz', 1], ['m_leicht', 60], ['verband', 4], ['rauch', 1], ['schrott', 12], ['stoff', 8], ['chemie', 5], ['draht', 5], ['blech', 2]] as const) put(s.stash, mk(id, n));
   return s;
@@ -76,11 +77,21 @@ export const questDone = (s: Save, q: Quest) => questN(s, q) >= goalN(q);
 export function claim(s: Save, q: Quest): 'ok' | 'room' | 'no' { if (!questDone(s, q) || s.quests[q.id]?.got) return 'no'; const its = (q.items ?? []).map(([id, n]) => ({ ...mk(id), n })); const free = s.stash.filter((x) => !x).length + s.kit.bag.filter((x) => !x).length; if (free < its.reduce((a, i) => a + Math.ceil(i.n / item(i.id).stack), 0)) return 'room'; if (q.goal.k === 'bring') pay(s, { [q.goal.id]: q.goal.n }); for (const i of its) stow(s, i); s.marks += q.marks; s.quests[q.id] = { n: goalN(q), done: true, got: true }; return 'ok'; }
 
 // ---- Raid in, raid out -------------------------------------------------------
+/** Hard only on request. The first three returns are quiet shifts, and so is the next one after two losses in a row. */
+export const easeOf = (s: Save): Ease => (s.set.hard ? 0 : s.exits < 3 || s.fails >= 2 ? 2 : 1);
+/** Marks for a destroyed machine. */
+export const wage = (t: string) => (MACHINES[t as MType] ? 10 + MACHINES[t as MType].value * 15 : 0);
+/** After a lost raid Hedwig's people bring back what was worn, with a few rounds and bandages on top. */
+function recovered(k: Kit, pocket: Slots): Kit {
+  const o: Kit = { ...emptyKit(), weapons: copyKit(k).weapons, shield: k.shield && clone(k.shield), pack: k.pack && clone(k.pack), pocket }; fitBag(o);
+  for (const w of o.weapons) if (w) { const d = item(w.id).w!; w.mag = Math.max(w.mag ?? 0, d.mag); put(o.bag, mk(d.ammo, Math.max(d.mag * 2, 6))); }
+  put(o.bag, mk('verband', 2)); return o;
+}
 export const hasGear = (s: Save) => !!(s.kit.weapons[0] || s.kit.weapons[1]);
 /** Gear for the way up. Whoever has no weapon at all gets Hedwig's loan kit. */
 export function depart(s: Save, loan: boolean): Kit {
   s.inRaid = { kit: copyKit(s.kit) }; if (!loan) return copyKit(s.kit);
-  const k = loanerKit(new Rng(s.raids + 3)); k.pocket = s.kit.pocket.map((q) => q && clone(q)); return k;
+  const k = loanerKit(new Rng(s.raids + 3), s.set.hard); k.pocket = s.kit.pocket.map((q) => q && clone(q)); return k;
 }
 export interface Trail { visited: Set<string>; shots: number; carried: number }
 /** Two letters per raid at most, so that the story takes a while. */
@@ -88,19 +99,22 @@ export const lettersFor = (s: Save, map: MapId, r: Rng) => r.shuffle(LETTERS.fil
 export const knowsAll = (s: Save) => LETTERS.every((l) => s.letters.includes(l.id));
 export function settle(s: Save, R: Raid, loan: boolean, trail: Trail): Report {
   const p = R.player, e = R.end!, k = p.kit, safe = e.how === 'lift' || e.how === 'hatch', before = s.inRaid?.kit ?? s.kit;
-  s.inRaid = null; s.raids++; s.shop = { day: s.shop.day + 1, sold: {} }; const rp: Report = { how: e.how, by: e.by, where: e.where, time: R.time, got: [], lost: [], value: 0, kills: { ...p.kills }, rep: 0, opened: p.looted, helped: p.helped, quests: [], overflow: [], shots: trail.shots };
+  s.inRaid = null; s.raids++; s.shop = { day: s.shop.day + 1, sold: {} }; const rp: Report = { how: e.how, by: e.by, where: e.where, time: R.time, got: [], lost: [], value: 0, kills: { ...p.kills }, rep: 0, opened: p.looted, helped: p.helped, quests: [], overflow: [], shots: trail.shots, kept: false, pay: 0, places: trail.visited.size };
   const sum = (l: Stack[]) => { const m = new Map<string, number>(); for (const q of l) m.set(q.id, (m.get(q.id) ?? 0) + q.n); return m; };
   const start = loan ? items(before.pocket) : kitItems(before);
   if (safe) {
     const a = sum(start), b = kitItems(k); for (const [id, n] of sum(b)) { const d = n - (a.get(id) ?? 0); if (d > 0) rp.got.push(item(id).w ? { ...mk(id), n: 1 } : { id, n: d }); } rp.got.sort((x, y) => stackValue(y) - stackValue(x)); rp.value = rp.got.reduce((q, x) => q + stackValue(x), 0);
     // material goes straight into the locker, the fighting kit stays on
     s.kit = loan ? before : k; if (loan) { for (const q of kitItems({ ...k, pocket: [] })) { const l = stow(s, q); if (l) rp.overflow.push({ ...q, n: l }); } s.kit.pocket = k.pocket; } else for (let i = 0; i < k.bag.length; i++) { const q = k.bag[i]; if (q && ['material', 'teil', 'wertsache'].includes(item(q.id).cat)) { const l = put(s.stash, q); k.bag[i] = l ? { ...q, n: l } : null; } }
-    s.exits++; s.streak++; s.best = Math.max(s.best, rp.value);
+    s.exits++; s.streak++; s.fails = 0; s.best = Math.max(s.best, rp.value);
+  } else if (R.o.ease && !loan) {
+    s.streak = 0; s.fails++; rp.kept = true; s.kit = recovered(before, k.pocket); const own = kitItems(before).map((q) => q.id); rp.lost = [...k.weapons.filter((q): q is Stack => !!q && !own.includes(q.id)), ...items(k.bag)];
   } else {
-    s.streak = 0; s.kit = loan ? before : { ...emptyKit(), pocket: k.pocket }; if (loan) s.kit.pocket = k.pocket; else fitBag(s.kit); if (!loan) rp.lost = kitItems({ ...before, pocket: [] });
+    s.streak = 0; s.fails++; s.kit = loan ? before : { ...emptyKit(), pocket: k.pocket }; if (loan) s.kit.pocket = k.pocket; else fitBag(s.kit); if (!loan) rp.lost = kitItems({ ...before, pocket: [] });
   }
   while (s.kit.pocket.length < s.up.tasche) s.kit.pocket.push(null); if (s.kit.bag.length < BASE_SLOTS) fitBag(s.kit);
   for (const [t, n] of Object.entries(p.kills)) s.kills[t as MType] = (s.kills[t as MType] ?? 0) + n; rp.rep = p.helped * 9 + (safe ? 1 : 0) - p.murders * 14; s.rep = clamp(s.rep + rp.rep, -100, 100);
+  rp.pay = Math.min(15, p.looted) * 6 + Object.entries(p.kills).reduce((a, [t, n]) => a + wage(t) * n, 0) + rp.places * 8 + p.helped * 40 + (safe ? 60 : 0); if (e.by !== '@quit') s.marks += rp.pay; else rp.pay = 0;
   // quests
   for (const q of openQuests(s)) { const st = (s.quests[q.id] ??= { n: 0 }), g = q.goal, was = questDone(s, q); if (g.k === 'exit' && safe && (!g.map || g.map === R.o.map) && (!g.cond || g.cond === R.o.cond)) st.n++; if (g.k === 'open') st.n += p.looted; if (g.k === 'kill') st.n += g.t === 'any' ? Object.values(p.kills).reduce((a, b) => a + b, 0) : p.kills[g.t] ?? 0; if (g.k === 'visit' && safe && g.map === R.o.map && trail.visited.has(g.place)) st.n = 1; if (g.k === 'quiet' && safe && trail.shots === 0) st.n++; if (g.k === 'help') st.n += p.helped; if (g.k === 'worth' && safe && rp.value >= g.n) st.n = 1; if (questDone(s, q) && (!was || g.k === 'bring')) rp.quests.push(q.id); }
   return rp;

@@ -108,7 +108,7 @@ export class MachineView {
       case 'assel': {
         this.curl = damp(this.curl, m.state === 'dormant' ? 1 : m.dead ? 0.7 : 0, 9, dt); const k = this.curl, fl = m.mode === 'flip' || m.dead;
         this.bank = damp(this.bank, fl ? Math.PI * 0.92 : 0, 10, dt);
-        this.set('root', 0, m.y + lerp(0.28, 0.34, k) + (fl ? 0.15 : 0), 0, m.yaw, m.mode === 'leap' ? -0.5 : m.latch ? 1.4 : 0, this.bank);
+        this.set('root', 0, m.y + lerp(0.28, 0.34, k) + (fl ? 0.15 : 0), 0, m.yaw, m.mode === 'leap' ? -0.5 : m.mode === 'tense' ? -0.75 + Math.sin(time * 40) * 0.06 : m.latch ? 1.4 : 0, this.bank);
         for (let i = 0; i < 5; i++) { const a = (i - 2) * 0.62 * k; const b = R.b('seg' + i); b.position.set(0, lerp(0.02, Math.cos(a) * 0.3 - 0.24, k), lerp((i - 2) * 0.2, Math.sin(a) * 0.32, k)); b.rotation.x = a * 1.15; }
         for (let i = 0; i < 6; i++) { const b = R.b('leg' + i); const mv = Math.hypot(vx, vz); b.rotation.set(0, Math.sin(time * (fl ? 26 : 30) + i * 2.1) * (mv > 0.4 || fl ? 0.5 : 0), k * 1.2 * (i % 2 ? -1 : 1)); b.scale.setScalar(1 - k * 0.7); }
         break; }

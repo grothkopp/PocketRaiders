@@ -25,6 +25,7 @@ npm install
 npm run dev      # http://localhost:5173
 npm test         # simulation, maps, save game
 node tools/smoke.cjs [portrait|small|desk]   # plays a short raid with real touches, needs Playwright and npm run dev
+bun tools/balance.ts 16 '{"ease":1}'          # how often a clumsy player comes home, 0 hard, 1 normal, 2 quiet shift
 npm run build    # type check, then dist/
 ```
 
@@ -37,6 +38,7 @@ Every push to `main` runs the tests, builds the game and publishes `dist/` (see 
 - `src/view` reads a raid and draws it with three.js. All models are built in code (`models.ts`, `props.ts`).
 - `src/audio` synthesizes every sound and the music when the game starts. There are no audio files.
 - `src/data` holds items, machines, recipes, texts. Texts are `[English, German]`.
+  `ease.ts` holds every number that makes a raid harder or more forgiving.
 - `src/meta` is the save game (kept in the browser), crafting, trade and jobs.
 - `src/ui` and `src/game` are screens, HUD, input and the raid loop.
 
